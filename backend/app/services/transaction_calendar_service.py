@@ -452,6 +452,7 @@ async def _project_recurring_items(
         .where(
             RecurringTransaction.workspace_id == workspace_id,
             RecurringTransaction.is_active == True,
+            RecurringTransaction.include_in_forecast.is_(True),
             RecurringTransaction.start_date < end + timedelta(days=2),
             Account.is_closed == False,
         )

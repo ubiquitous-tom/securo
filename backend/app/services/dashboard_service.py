@@ -90,6 +90,10 @@ async def _get_recurring_projections(
     filters = [
         RecurringTransaction.workspace_id == workspace_id,
         RecurringTransaction.is_active == True,
+        # A "watch only" subscription is tracked and price-watched but never
+        # projected: the money is already inside some budget line, and counting
+        # it again would double it.
+        RecurringTransaction.include_in_forecast.is_(True),
         RecurringTransaction.start_date < month_end + timedelta(days=2),
         or_(
             RecurringTransaction.category_id.is_(None),
@@ -1088,6 +1092,7 @@ async def get_projected_transactions(
         .where(
             RecurringTransaction.workspace_id == workspace_id,
             RecurringTransaction.is_active == True,
+            RecurringTransaction.include_in_forecast.is_(True),
             RecurringTransaction.start_date < range_end + timedelta(days=2),
             or_(
                 RecurringTransaction.category_id.is_(None),

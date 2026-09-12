@@ -12,6 +12,7 @@ from app.models.subscription_candidate import (
 )
 from app.models.transaction import Transaction
 from app.services import subscription_detection_service as detection
+from app.services import transaction_calendar_service
 
 
 async def test_existing_recurring_rows_default_to_todays_behaviour(
@@ -245,3 +246,48 @@ async def test_transfer_legs_are_excluded(
     counts = await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
 
     assert counts["created"] == 0
+
+
+async def test_a_watch_only_subscription_is_not_projected(
+    session, test_user, test_workspace, test_account
+):
+    """`watch` is tracked and price-watched, but never forecast.
+
+    Both rows are identical apart from `include_in_forecast`, so the only thing
+    that can separate them in the output is the predicate under test.
+    """
+    shared = dict(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        amount=Decimal("39.90"),
+        currency="BRL",
+        type="debit",
+        frequency="monthly",
+        start_date=date(2026, 1, 5),
+        next_occurrence=date(2026, 6, 5),
+        auto_generate=False,
+        is_subscription=True,
+    )
+    session.add_all(
+        [
+            RecurringTransaction(
+                description="Netflix bill", include_in_forecast=True, **shared
+            ),
+            RecurringTransaction(
+                description="Netflix watch", include_in_forecast=False, **shared
+            ),
+        ]
+    )
+    await session.flush()
+
+    calendar = await transaction_calendar_service.get_transaction_calendar(
+        session,
+        workspace_id=test_workspace.id,
+        user_id=test_user.id,
+        month=date(2026, 6, 1),
+    )
+
+    rendered = str(calendar)
+    assert "Netflix bill" in rendered
+    assert "Netflix watch" not in rendered
