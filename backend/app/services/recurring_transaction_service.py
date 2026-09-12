@@ -84,6 +84,8 @@ async def create_recurring_transaction(
         start_date=data.start_date,
         end_date=data.end_date,
         auto_generate=data.auto_generate,
+        is_subscription=data.is_subscription,
+        include_in_forecast=data.include_in_forecast,
         next_occurrence=next_occ,
     )
     session.add(recurring)

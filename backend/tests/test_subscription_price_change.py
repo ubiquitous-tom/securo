@@ -129,3 +129,72 @@ async def test_an_ordinary_bill_still_requires_an_exact_amount(
             Decimal("1500.00"), "BRL", "debit", date(2026, 6, 5), "ALUGUEL",
         )
     ) is not None
+
+
+async def test_the_response_carries_what_the_badge_needs(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    # The badge is drawn entirely from the list response: without these six
+    # fields the frontend would need a second request per row to learn that
+    # anything changed.
+    bill = _bill(
+        test_user, test_workspace, test_account,
+        is_subscription=True, detected=True, include_in_forecast=False,
+    )
+    session.add(bill)
+    await session.flush()
+    await rms.apply_price_change(session, bill, Decimal("44.90"))
+    await session.commit()
+
+    resp = await client.get("/api/recurring-transactions", headers=auth_headers)
+
+    assert resp.status_code == 200
+    row = next(r for r in resp.json() if r["id"] == str(bill.id))
+    assert row["is_subscription"] is True
+    assert row["detected"] is True
+    assert row["include_in_forecast"] is False
+    assert row["previous_amount"] == "39.90"
+    assert row["last_price_change_at"] is not None
+    assert row["price_change_acknowledged_at"] is None
+
+
+async def test_acknowledging_clears_the_badge(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    bill = _bill(test_user, test_workspace, test_account, is_subscription=True)
+    session.add(bill)
+    await session.flush()
+    await rms.apply_price_change(session, bill, Decimal("44.90"))
+    await session.commit()
+
+    resp = await client.post(
+        f"/api/recurring-transactions/{bill.id}/acknowledge-price-change",
+        headers=auth_headers,
+    )
+
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["price_change_acknowledged_at"] is not None
+    # "I have seen this" is not "this did not happen": the old price and the
+    # timestamp stay, so the history still reads correctly.
+    assert body["previous_amount"] == "39.90"
+    assert body["last_price_change_at"] is not None
+
+
+async def test_a_viewer_cannot_dismiss_a_badge(
+    client, session, viewer_auth_headers, test_user, test_workspace, test_account
+):
+    bill = _bill(test_user, test_workspace, test_account, is_subscription=True)
+    session.add(bill)
+    await session.flush()
+    await rms.apply_price_change(session, bill, Decimal("44.90"))
+    await session.commit()
+
+    resp = await client.post(
+        f"/api/recurring-transactions/{bill.id}/acknowledge-price-change",
+        headers=viewer_auth_headers,
+    )
+
+    assert resp.status_code == 403
+    await session.refresh(bill)
+    assert bill.price_change_acknowledged_at is None

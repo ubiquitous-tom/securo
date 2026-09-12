@@ -1,5 +1,6 @@
 import uuid
 from datetime import date as _Date
+from datetime import datetime
 from decimal import Decimal
 from typing import Literal, Optional
 
@@ -22,6 +23,8 @@ class RecurringTransactionCreate(BaseModel):
     category_id: Optional[uuid.UUID] = None
     skip_first: bool = False  # Set true when first occurrence already created as a transaction
     auto_generate: bool = True  # Materialize occurrences; when false, wait for the real charge
+    is_subscription: bool = False  # Watch this one's price
+    include_in_forecast: bool = True  # False for a "watch only" subscription
 
 
 class RecurringTransactionUpdate(BaseModel):
@@ -38,6 +41,8 @@ class RecurringTransactionUpdate(BaseModel):
     category_id: Optional[uuid.UUID] = None
     is_active: Optional[bool] = None
     auto_generate: Optional[bool] = None
+    is_subscription: Optional[bool] = None
+    include_in_forecast: Optional[bool] = None
 
 
 class RecurringTransactionRead(BaseModel):
@@ -59,5 +64,13 @@ class RecurringTransactionRead(BaseModel):
     next_occurrence: _Date
     amount_primary: Optional[float] = None
     fx_rate_used: Optional[float] = None
+    # What the subscription badge is drawn from. `detected` is read-only on
+    # purpose: whether Securo proposed this row is Securo's to state.
+    is_subscription: bool = False
+    detected: bool = False
+    include_in_forecast: bool = True
+    previous_amount: Optional[Decimal] = None
+    last_price_change_at: Optional[datetime] = None
+    price_change_acknowledged_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)

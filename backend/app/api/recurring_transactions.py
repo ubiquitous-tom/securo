@@ -12,6 +12,7 @@ from app.core.workspace_context import (
     current_workspace,
     current_writable_workspace,
 )
+from app.models.recurring_transaction import RecurringTransaction
 from app.models.subscription_candidate import SubscriptionCandidate
 from app.schemas.recurring_transaction import (
     RecurringTransactionCreate,
@@ -156,6 +157,40 @@ async def decline_subscription_candidate(
     candidate.resolved_at = datetime.now(timezone.utc)
     candidate.resolved_by = ctx.user_id
     await session.commit()
+
+
+@router.post(
+    "/{recurring_id}/acknowledge-price-change",
+    response_model=RecurringTransactionRead,
+)
+async def acknowledge_price_change(
+    recurring_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Dismiss the badge saying this subscription's price moved.
+
+    Only `price_change_acknowledged_at` moves. `previous_amount` and the
+    reconciliation event stay: "I have seen this" is not "this did not
+    happen", and the history has to keep reading correctly.
+    """
+    recurring = (
+        await session.execute(
+            select(RecurringTransaction).where(
+                RecurringTransaction.id == recurring_id,
+                RecurringTransaction.workspace_id == ctx.workspace.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if recurring is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Recurring transaction not found",
+        )
+    recurring.price_change_acknowledged_at = datetime.now(timezone.utc)
+    await session.commit()
+    await session.refresh(recurring)
+    return recurring
 
 
 @router.patch("/{recurring_id}", response_model=RecurringTransactionRead)
