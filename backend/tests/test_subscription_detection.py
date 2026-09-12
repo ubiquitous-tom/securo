@@ -1,5 +1,6 @@
 """Detection: the schema it needs, then the decisions it makes."""
-from datetime import date
+import uuid
+from datetime import date, timedelta
 from decimal import Decimal
 
 from sqlalchemy import select
@@ -9,6 +10,8 @@ from app.models.subscription_candidate import (
     SubscriptionCandidate,
     SubscriptionCandidateTransaction,
 )
+from app.models.transaction import Transaction
+from app.services import subscription_detection_service as detection
 
 
 async def test_existing_recurring_rows_default_to_todays_behaviour(
@@ -75,3 +78,170 @@ async def test_a_candidate_holds_its_member_charges(
         )
     )
     assert len(members.scalars().all()) == 1
+
+
+def _charge(user, workspace, account, description, amount, when, **kwargs):
+    # `user_id` is not optional: it is NOT NULL, and `workspace_autostamp`
+    # derives `workspace_id` from it on insert.
+    return Transaction(
+        user_id=user.id,
+        workspace_id=workspace.id,
+        account_id=account.id,
+        description=description,
+        original_description=description,
+        amount=Decimal(amount),
+        currency="BRL",
+        type="debit",
+        source="manual",
+        status="posted",
+        date=when,
+        **kwargs,
+    )
+
+
+async def _monthly(session, user, workspace, account, description, amount, months=6):
+    rows = [
+        _charge(user, workspace, account, description, amount, date(2026, 1 + offset, 5))
+        for offset in range(months)
+    ]
+    session.add_all(rows)
+    await session.flush()
+    return rows
+
+
+async def test_a_clean_monthly_series_becomes_one_pending_candidate(
+    session, test_user, test_workspace, test_account
+):
+    await _monthly(
+        session, test_user, test_workspace, test_account,
+        "NETFLIX.COM 4805*1234", "39.90",
+    )
+
+    counts = await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+
+    assert counts["created"] == 1
+    candidate = (await session.execute(select(SubscriptionCandidate))).scalar_one()
+    assert candidate.cadence == "monthly"
+    assert candidate.status == "pending"
+    assert candidate.occurrence_count == 6
+    assert candidate.latest_amount == Decimal("39.90")
+    assert candidate.scores["cadence_consistency"] == 1.0
+    members = (
+        await session.execute(
+            select(SubscriptionCandidateTransaction).where(
+                SubscriptionCandidateTransaction.candidate_id == candidate.id
+            )
+        )
+    ).scalars().all()
+    assert len(members) == 6
+
+
+async def test_a_supermarket_is_not_a_subscription(
+    session, test_user, test_workspace, test_account
+):
+    # Same merchant, irregular dates, wildly different amounts: two gates fail.
+    for offset, amount in ((0, "83.20"), (9, "210.00"), (13, "45.10"), (41, "312.75")):
+        session.add(
+            _charge(
+                test_user, test_workspace, test_account,
+                "SUPERMERCADO PAO DE ACUCAR", amount,
+                date(2026, 1, 3) + timedelta(days=offset),
+            )
+        )
+    await session.flush()
+
+    counts = await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+
+    assert counts["created"] == 0
+    assert (await session.execute(select(SubscriptionCandidate))).first() is None
+
+
+async def test_charges_already_linked_to_a_bill_are_invisible(
+    session, test_user, test_workspace, test_account
+):
+    recurring = RecurringTransaction(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        account_id=test_account.id,
+        description="Netflix",
+        amount=Decimal("39.90"),
+        currency="BRL",
+        type="debit",
+        frequency="monthly",
+        start_date=date(2026, 1, 5),
+        next_occurrence=date(2026, 7, 5),
+    )
+    session.add(recurring)
+    await session.flush()
+    rows = await _monthly(
+        session, test_user, test_workspace, test_account,
+        "NETFLIX.COM 4805*1234", "39.90",
+    )
+    for row in rows:
+        row.recurring_transaction_id = recurring.id
+    await session.flush()
+
+    counts = await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+
+    assert counts["created"] == 0
+
+
+async def test_a_declined_candidate_is_never_offered_again(
+    session, test_user, test_workspace, test_account
+):
+    await _monthly(
+        session, test_user, test_workspace, test_account,
+        "NETFLIX.COM 4805*1234", "39.90",
+    )
+    await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+    candidate = (await session.execute(select(SubscriptionCandidate))).scalar_one()
+    candidate.status = "declined"
+    await session.flush()
+
+    counts = await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+
+    assert counts["created"] == 0
+    assert counts["skipped"] == 1
+    refreshed = (await session.execute(select(SubscriptionCandidate))).scalar_one()
+    assert refreshed.status == "declined"
+
+
+async def test_rerunning_updates_the_same_candidate(
+    session, test_user, test_workspace, test_account
+):
+    await _monthly(
+        session, test_user, test_workspace, test_account,
+        "NETFLIX.COM 4805*1234", "39.90",
+    )
+    await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+    session.add(
+        _charge(
+            test_user, test_workspace, test_account,
+            "NETFLIX.COM 4805*1234", "44.90", date(2026, 7, 5),
+        )
+    )
+    await session.flush()
+
+    counts = await detection.detect(session, test_workspace.id, today=date(2026, 8, 1))
+
+    assert counts == {"created": 0, "updated": 1, "skipped": 0}
+    candidate = (await session.execute(select(SubscriptionCandidate))).scalar_one()
+    assert candidate.occurrence_count == 7
+    assert candidate.latest_amount == Decimal("44.90")
+
+
+async def test_transfer_legs_are_excluded(
+    session, test_user, test_workspace, test_account
+):
+    pair = uuid.uuid4()
+    rows = await _monthly(
+        session, test_user, test_workspace, test_account,
+        "TRANSFERENCIA POUPANCA", "500.00",
+    )
+    for row in rows:
+        row.transfer_pair_id = pair
+    await session.flush()
+
+    counts = await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+
+    assert counts["created"] == 0
