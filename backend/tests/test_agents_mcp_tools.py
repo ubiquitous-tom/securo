@@ -1052,3 +1052,61 @@ async def test_propose_create_payee_rule_external_apply_writes(
     )).scalar_one()
     assert any(c.get("value") == "UBER" for c in row.conditions)
     assert any(a.get("value") == str(cat.id) for a in row.actions)
+    # Default stays description/contains for callers that pass neither.
+    assert row.conditions[0]["field"] == "description"
+    assert row.conditions[0]["op"] == "contains"
+
+
+async def test_propose_create_payee_rule_matches_on_payee_field(
+    session: AsyncSession, test_user, test_categories
+):
+    """Imported descriptions are often generic ('PURCHASE'), so the rule has to
+    be able to key on the payee instead — exactly, not by substring."""
+    from sqlalchemy import select
+    from app.models.rule import Rule
+
+    handler = REGISTRY["propose_create_payee_rule"].handler
+    ctx = CallContext(user_id=test_user.id, external=True)
+    cat = test_categories[0]
+
+    result = await handler(
+        session=session, ctx=ctx,
+        match_pattern="Cash Withdrawal",
+        field="payee",
+        match_type="equals",
+        category_id=str(cat.id),
+        apply=True,
+    )
+    assert result.get("applied") is True
+
+    row = (await session.execute(
+        select(Rule).where(Rule.id == uuid.UUID(result["id"]))
+    )).scalar_one()
+    assert row.conditions[0] == {
+        "field": "payee", "op": "equals", "value": "Cash Withdrawal",
+    }
+
+
+async def test_propose_create_category_persists_treat_as_transfer(
+    session: AsyncSession, test_user
+):
+    """Paying a credit card is money moving between the user's own accounts, so
+    the agent needs to be able to keep the new category out of P&L reports."""
+    from sqlalchemy import select
+    from app.models.category import Category
+
+    handler = REGISTRY["propose_create_category"].handler
+    ctx = CallContext(user_id=test_user.id, external=True)
+
+    result = await handler(
+        session=session, ctx=ctx,
+        name="Credit Card Payments",
+        treat_as_transfer=True,
+        apply=True,
+    )
+    assert result["proposed"]["treat_as_transfer"] is True
+
+    row = (await session.execute(
+        select(Category).where(Category.id == uuid.UUID(result["id"]))
+    )).scalar_one()
+    assert row.treat_as_transfer is True

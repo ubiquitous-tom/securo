@@ -192,6 +192,14 @@ async def propose_categorize(
             "group_id": {"type": "string", "format": "uuid"},
             "icon": {"type": "string"},
             "color": {"type": "string", "pattern": "^#[0-9a-fA-F]{6}$"},
+            "treat_as_transfer": {
+                "type": "boolean",
+                "description": (
+                    "True for money moving between the user's own accounts — such "
+                    "categories are excluded from income and expense reports. "
+                    "Default false."
+                ),
+            },
             "apply": _APPLY_FIELD,
         },
         "required": ["name"],
@@ -208,6 +216,7 @@ async def propose_create_category(
     group_id: str | None = None,
     icon: str | None = None,
     color: str | None = None,
+    treat_as_transfer: bool = False,
     apply: bool = False,
 ) -> dict[str, Any]:
     ws_id = await resolve_workspace_id(session, ctx)
@@ -226,6 +235,7 @@ async def propose_create_category(
             "group_id": str(parse_uuid(group_id)) if group_id else None,
             "icon": icon or "circle-help",
             "color": color or "#6B7280",
+            "treat_as_transfer": treat_as_transfer,
         },
         "name_collision": {"id": str(existing.id), "name": existing.name} if existing else None,
         "apply_endpoint": "POST /api/categories",
@@ -243,6 +253,7 @@ async def propose_create_category(
                 group_id=parse_uuid(group_id) if group_id else None,
                 icon=preview["proposed"]["icon"],
                 color=preview["proposed"]["color"],
+                treat_as_transfer=treat_as_transfer,
             ),
         )
         return {**preview, "applied": True, "id": str(created.id)}
@@ -1040,14 +1051,27 @@ def _today():
     description=_PROPOSAL_PREFACE
     + (
         "Preview a rule that auto-categorizes future transactions matching "
-        "a description pattern. Returns the proposed rule shape."
+        "a description or payee pattern. Returns the proposed rule shape. "
+        "Imported descriptions are often generic (PURCHASE, POS DEBIT), so "
+        "prefer field='payee' with match_type='equals' when you know the "
+        "merchant — it matches exactly and reads clearly in the rules editor."
     ),
     parameters={
         "type": "object",
         "properties": {
             "match_pattern": {
                 "type": "string",
-                "description": "Substring to match in transaction description (case-insensitive)",
+                "description": "Text to match, case- and accent-insensitive",
+            },
+            "field": {
+                "type": "string",
+                "enum": ["description", "payee"],
+                "description": "Transaction field to match against (default description)",
+            },
+            "match_type": {
+                "type": "string",
+                "enum": ["contains", "equals"],
+                "description": "How to compare (default contains)",
             },
             "category_id": {"type": "string", "format": "uuid"},
             "apply": _APPLY_FIELD,
@@ -1064,8 +1088,14 @@ async def propose_create_payee_rule(
     ctx: CallContext,
     match_pattern: str,
     category_id: str,
+    field: str = "description",
+    match_type: str = "contains",
     apply: bool = False,
 ) -> dict[str, Any]:
+    if field not in ("description", "payee"):
+        return {"error": "field must be 'description' or 'payee'"}
+    if match_type not in ("contains", "equals"):
+        return {"error": "match_type must be 'contains' or 'equals'"}
     ws_id = await resolve_workspace_id(session, ctx)
     cat_id = parse_uuid(category_id)
     cat = (
@@ -1080,6 +1110,8 @@ async def propose_create_payee_rule(
         "kind": "create_payee_rule",
         "proposed": {
             "match_pattern": match_pattern,
+            "field": field,
+            "match_type": match_type,
             "category_id": str(cat.id),
             "category_name": cat.name,
         },
@@ -1094,7 +1126,7 @@ async def propose_create_payee_rule(
             RuleCreate(
                 name=f"Auto-categorize: {match_pattern}",
                 conditions_op="and",
-                conditions=[RuleCondition(field="description", op="contains", value=match_pattern)],
+                conditions=[RuleCondition(field=field, op=match_type, value=match_pattern)],
                 actions=[RuleAction(op="set_category", value=str(cat.id))],
             ),
         )
