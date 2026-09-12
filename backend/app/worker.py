@@ -39,6 +39,14 @@ celery_app.conf.beat_schedule = {
         # AssetValue so history stays at one row per day per asset.
         "schedule": 60 * 60 * 24,
     },
+    "detect-subscriptions-weekly": {
+        "task": "app.tasks.recurring_tasks.detect_all_subscriptions",
+        # Weekly, not daily: a subscription needs three occurrences before it
+        # can be proposed at all, so nothing a daily scan found would differ.
+        # The queue is a list of questions for a person to answer, and asking
+        # more often does not get them answered sooner.
+        "schedule": 60 * 60 * 24 * 7,
+    },
     "sync-fx-rates-daily": {
         "task": "app.tasks.fx_rate_tasks.sync_fx_rates",
         "schedule": 60 * 60 * 12,  # twice daily (~60 API calls/month)
