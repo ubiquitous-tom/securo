@@ -32,6 +32,10 @@ from app.models.reconciliation import (
     ReconciliationRule,
     ReconciliationSuggestion,
 )
+from app.models.subscription_candidate import (
+    SubscriptionCandidate,
+    SubscriptionCandidateTransaction,
+)
 
 # Side-effect import: register the before_insert listener that auto-stamps
 # workspace_id from user_id on financial entities. Imported last so all
@@ -79,6 +83,8 @@ __all__ = [
     "ReconciliationEvent",
     "ReconciliationRule",
     "ReconciliationSuggestion",
+    "SubscriptionCandidate",
+    "SubscriptionCandidateTransaction",
     "collection_accounts",
     "collection_asset_groups",
 ]

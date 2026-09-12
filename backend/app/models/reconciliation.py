@@ -233,7 +233,7 @@ class ReconciliationEvent(Base):
     __table_args__ = (
         CheckConstraint(
             "action IN ('linked', 'suggested', 'accepted', 'declined',"
-            " 'expired', 'unlinked')",
+            " 'expired', 'unlinked', 'price_changed')",
             name="ck_reconciliation_event_action",
         ),
         Index("ix_reconciliation_events_stream", "workspace_id", "at"),

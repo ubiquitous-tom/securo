@@ -52,6 +52,35 @@ class RecurringTransaction(Base):
     # matched to it (e.g. from bank sync). Either way, incoming real
     # transactions are linked back to the bill to avoid duplicates.
     auto_generate: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+    #: A subscription, whether detected from history or hand-flagged. Gates
+    #: the tolerance-aware match path in `recurring_match_service`: ordinary
+    #: bills keep requiring an exact amount.
+    is_subscription: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    #: Provenance only: it came from a detected candidate, not the form.
+    detected: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false"
+    )
+    #: The bill-vs-watch choice. `is_active` already means paused/archived and
+    #: `auto_generate` already means "materialize placeholders", so neither
+    #: could carry this without overloading a load-bearing meaning.
+    include_in_forecast: Mapped[bool] = mapped_column(
+        Boolean, default=True, server_default="true"
+    )
+    #: The badge is derived from these two rather than stored as a boolean, so
+    #: it cannot drift out of step with the timestamps.
+    last_price_change_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    price_change_acknowledged_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    #: What the price was before the last change, so the badge can read
+    #: "was 10.99" without a query into the event stream per row.
+    previous_amount: Mapped[Optional[Decimal]] = mapped_column(
+        Numeric(precision=15, scale=2), nullable=True
+    )
     next_occurrence: Mapped[date] = mapped_column(Date)
     amount_primary: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=15, scale=2), nullable=True)
     fx_rate_used: Mapped[Optional[Decimal]] = mapped_column(Numeric(precision=20, scale=10), nullable=True)
