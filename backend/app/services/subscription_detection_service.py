@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import uuid
 from collections import defaultdict
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.recurring_transaction import RecurringTransaction
@@ -122,6 +122,76 @@ async def detect(
         await _replace_members(session, current, members)
 
     return counts
+
+
+async def confirm(
+    session: AsyncSession,
+    candidate: SubscriptionCandidate,
+    *,
+    user_id: uuid.UUID,
+    mode: str,
+    category_id: Optional[uuid.UUID] = None,
+) -> RecurringTransaction:
+    """Turn an accepted proposal into an ordinary bill.
+
+    Ordinary is the point: from here on, forecasting, the Recurring page and
+    charge matching all treat it as any other row, and the only things that
+    remember it was detected are two provenance columns.
+
+    `auto_generate` is False because a subscription's real charge arrives from
+    the bank. Materializing a placeholder as well would show the person the
+    same payment twice until matching caught up.
+    """
+    from app.services.recurring_transaction_service import _advance_date
+
+    intended_day = candidate.last_seen.day
+    recurring = RecurringTransaction(
+        user_id=user_id,
+        workspace_id=candidate.workspace_id,
+        account_id=candidate.account_id,
+        category_id=category_id,
+        description=candidate.display_name,
+        amount=candidate.latest_amount,
+        currency=candidate.currency,
+        type="debit",
+        frequency=candidate.cadence,
+        day_of_month=intended_day,
+        start_date=candidate.first_seen,
+        next_occurrence=_advance_date(
+            candidate.last_seen, candidate.cadence, intended_day=intended_day
+        ),
+        is_active=True,
+        auto_generate=False,
+        is_subscription=True,
+        detected=True,
+        include_in_forecast=mode == "bill",
+    )
+    session.add(recurring)
+    await session.flush()
+
+    member_ids = (
+        (
+            await session.execute(
+                select(SubscriptionCandidateTransaction.transaction_id).where(
+                    SubscriptionCandidateTransaction.candidate_id == candidate.id
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    if member_ids:
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.id.in_(member_ids))
+            .values(recurring_transaction_id=recurring.id)
+        )
+
+    candidate.status = "confirmed"
+    candidate.resolved_at = datetime.now(timezone.utc)
+    candidate.resolved_by = user_id
+    await session.flush()
+    return recurring
 
 
 def _score(members: list[Transaction]) -> Optional[dict[str, object]]:

@@ -1,7 +1,9 @@
 import uuid
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.database import get_async_session
@@ -19,6 +21,7 @@ from app.schemas.recurring_transaction import (
 from app.schemas.subscription_candidate import (
     DetectionSummary,
     SubscriptionCandidateRead,
+    SubscriptionConfirm,
 )
 from app.services import recurring_transaction_service
 from app.services import subscription_detection_service as detection
@@ -78,6 +81,81 @@ async def list_subscription_candidates(
         .order_by(SubscriptionCandidate.last_seen.desc())
     )
     return result.scalars().all()
+
+
+async def _pending_candidate(
+    session: AsyncSession, workspace_id: uuid.UUID, candidate_id: uuid.UUID
+) -> SubscriptionCandidate:
+    """The candidate, if it is this workspace's and still unanswered.
+
+    404 for someone else's row and 409 for an answered one: not knowing it
+    exists and knowing the question is already settled are different facts,
+    and only the second is safe to tell.
+    """
+    candidate = (
+        await session.execute(
+            select(SubscriptionCandidate).where(
+                SubscriptionCandidate.id == candidate_id,
+                SubscriptionCandidate.workspace_id == workspace_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if candidate is None:
+        raise HTTPException(status_code=404, detail="Subscription candidate not found")
+    if candidate.status != "pending":
+        raise HTTPException(
+            status_code=409, detail="Subscription candidate already answered"
+        )
+    return candidate
+
+
+@router.post(
+    "/candidates/{candidate_id}/confirm",
+    response_model=RecurringTransactionRead,
+    status_code=201,
+)
+async def confirm_subscription_candidate(
+    candidate_id: uuid.UUID,
+    payload: SubscriptionConfirm,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    candidate = await _pending_candidate(session, ctx.workspace.id, candidate_id)
+    # One savepoint: a bill created without its charges backfilled would be
+    # re-proposed on the next scan, and the person would see the same
+    # subscription twice.
+    try:
+        async with session.begin_nested():
+            recurring = await detection.confirm(
+                session,
+                candidate,
+                user_id=ctx.user_id,
+                mode=payload.mode,
+                category_id=payload.category_id,
+            )
+    except IntegrityError:
+        # `uq_recurring_tx` is (user_id, description, frequency, start_date):
+        # a hand-made bill already carries this exact descriptor.
+        raise HTTPException(
+            status_code=409,
+            detail="A recurring transaction with this description already exists",
+        )
+    await session.commit()
+    return recurring
+
+
+@router.post("/candidates/{candidate_id}/decline", status_code=204)
+async def decline_subscription_candidate(
+    candidate_id: uuid.UUID,
+    ctx: WorkspaceContext = Depends(current_writable_workspace),
+    session: AsyncSession = Depends(get_async_session),
+):
+    """Permanent, by design: `detect` skips any candidate that is not pending."""
+    candidate = await _pending_candidate(session, ctx.workspace.id, candidate_id)
+    candidate.status = "declined"
+    candidate.resolved_at = datetime.now(timezone.utc)
+    candidate.resolved_by = ctx.user_id
+    await session.commit()
 
 
 @router.patch("/{recurring_id}", response_model=RecurringTransactionRead)
