@@ -18,3 +18,12 @@ docker-compose.override.yml
 # downloaded ONNX embedding models, transaction attachments). User data
 # — never commit.
 backend/data/
+
+# Local AI coding-assistant scratch state. These index the contents of
+# working sessions, which for this project means real account names and
+# balances, so they are user data and not just noise.
+.claude-flow/
+.swarm/
+*.rvf
+*.rvf.lock
+ruvector.db
