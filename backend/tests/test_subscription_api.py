@@ -54,6 +54,38 @@ async def test_detect_then_list_returns_the_pending_candidate(
     assert body[0]["scores"]["cadence_consistency"] == 1.0
 
 
+async def test_the_descriptor_rides_along_only_when_it_adds_something(
+    client, session, auth_headers, test_user, test_workspace, test_account
+):
+    # With no payee the headline already *is* the descriptor, so repeating it
+    # would be noise.
+    await _seed_monthly(session, test_user, test_workspace, test_account)
+    await client.post("/api/recurring-transactions/detect", headers=auth_headers)
+
+    body = (
+        await client.get(
+            "/api/recurring-transactions/candidates", headers=auth_headers
+        )
+    ).json()
+    assert body[0]["descriptor"] is None
+
+    # Give the same charges a payee and the headline becomes the payee, so the
+    # bank's wording is the thing that would otherwise be lost.
+    await session.execute(
+        Transaction.__table__.update().values(payee="Fidelity")
+    )
+    await session.commit()
+    await client.post("/api/recurring-transactions/detect", headers=auth_headers)
+
+    body = (
+        await client.get(
+            "/api/recurring-transactions/candidates", headers=auth_headers
+        )
+    ).json()
+    assert body[0]["display_name"] == "Fidelity"
+    assert body[0]["descriptor"] == "NETFLIX.COM 4805*1234"
+
+
 async def test_a_viewer_may_read_the_queue_but_not_run_detection(
     client, session, viewer_auth_headers, test_user, test_workspace, test_account
 ):

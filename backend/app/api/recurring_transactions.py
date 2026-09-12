@@ -13,7 +13,11 @@ from app.core.workspace_context import (
     current_writable_workspace,
 )
 from app.models.recurring_transaction import RecurringTransaction
-from app.models.subscription_candidate import SubscriptionCandidate
+from app.models.subscription_candidate import (
+    SubscriptionCandidate,
+    SubscriptionCandidateTransaction,
+)
+from app.models.transaction import Transaction
 from app.schemas.recurring_transaction import (
     RecurringTransactionCreate,
     RecurringTransactionRead,
@@ -73,15 +77,35 @@ async def list_subscription_candidates(
     session: AsyncSession = Depends(get_async_session),
 ):
     """Unanswered proposals, most recently seen first."""
+    # Correlated, not stored: the descriptor belongs to the transactions, so
+    # reading it here means it can never disagree with them.
+    descriptor = (
+        select(Transaction.original_description)
+        .join(
+            SubscriptionCandidateTransaction,
+            SubscriptionCandidateTransaction.transaction_id == Transaction.id,
+        )
+        .where(SubscriptionCandidateTransaction.candidate_id == SubscriptionCandidate.id)
+        .order_by(Transaction.date.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
     result = await session.execute(
-        select(SubscriptionCandidate)
+        select(SubscriptionCandidate, descriptor)
         .where(
             SubscriptionCandidate.workspace_id == ctx.workspace.id,
             SubscriptionCandidate.status == "pending",
         )
         .order_by(SubscriptionCandidate.last_seen.desc())
     )
-    return result.scalars().all()
+    out = []
+    for candidate, raw in result.all():
+        read = SubscriptionCandidateRead.model_validate(candidate)
+        # Only when it adds something. Repeating the headline underneath it is
+        # noise, and noise is what the payee preference was meant to remove.
+        read.descriptor = raw if raw and raw != candidate.display_name else None
+        out.append(read)
+    return out
 
 
 async def _pending_candidate(

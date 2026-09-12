@@ -636,6 +636,8 @@ export interface SubscriptionCandidate {
   }
   status: 'pending' | 'confirmed' | 'declined'
   created_at: string
+  /** The raw bank descriptor, only when it says more than `display_name`. */
+  descriptor: string | null
 }
 
 export interface DetectionSummary {

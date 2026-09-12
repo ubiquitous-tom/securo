@@ -24,6 +24,13 @@ class SubscriptionCandidateRead(BaseModel):
     scores: dict[str, Any]
     status: str
     created_at: datetime
+    #: The latest member charge's raw bank descriptor, when it says something
+    #: `display_name` does not. `display_name` now prefers the payee, which is
+    #: clearer for "RECURRING PAYMENT AUTHORIZED ON …" and *less* clear for a
+    #: payee like "Fidelity" hiding "REINVESTMENT FIDELITY GOVERNMENT CASH
+    #: RESERVES (FDRXX)". Carrying both loses neither. Read-time, not stored,
+    #: so it cannot go stale against the transactions it describes.
+    descriptor: Optional[str] = None
 
 
 class DetectionSummary(BaseModel):

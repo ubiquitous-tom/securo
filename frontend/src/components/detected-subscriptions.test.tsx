@@ -32,6 +32,7 @@ const candidate = {
   scores: { cadence_consistency: 1, occurrence_count: 6, amount_stability: 0.98 },
   status: 'pending' as const,
   created_at: '2026-06-06T00:00:00Z',
+  descriptor: null,
 }
 
 describe('DetectedSubscriptions', () => {
@@ -65,6 +66,20 @@ describe('DetectedSubscriptions', () => {
     renderWithProviders(<DetectedSubscriptions />)
 
     expect(await screen.findByText(/Apple Card/)).toBeInTheDocument()
+  })
+
+  it("keeps the bank's own words when the payee name hides them", async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([
+      {
+        ...candidate,
+        display_name: 'Fidelity',
+        descriptor: 'REINVESTMENT FIDELITY GOVERNMENT CASH RESERVES (FDRXX)',
+      },
+    ])
+    renderWithProviders(<DetectedSubscriptions />)
+
+    expect(await screen.findByText('Fidelity')).toBeInTheDocument()
+    expect(screen.getByText(/FDRXX/)).toBeInTheDocument()
   })
 
   it('confirms as a bill', async () => {

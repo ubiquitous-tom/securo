@@ -98,6 +98,18 @@ export function DetectedSubscriptions() {
                   </span>
                 )}
               </p>
+              {/* The bank's own words, kept because the headline is now the
+                  payee: "Fidelity" is friendlier than the descriptor for a
+                  bill and useless for "REINVESTMENT … CASH RESERVES (FDRXX)".
+                  The API sends this only when it differs. */}
+              {candidate.descriptor && (
+                <p
+                  className="truncate text-xs text-muted-foreground"
+                  title={candidate.descriptor}
+                >
+                  {candidate.descriptor}
+                </p>
+              )}
               <p className="truncate text-xs text-muted-foreground">
                 {t('recurring.subscriptions.evidence', {
                   count: candidate.occurrence_count,
