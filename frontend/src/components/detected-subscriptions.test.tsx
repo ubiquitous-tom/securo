@@ -1,0 +1,86 @@
+import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { screen, waitFor } from '@testing-library/react'
+
+import { renderWithProviders, t } from '@/test/utils'
+import { DetectedSubscriptions } from './detected-subscriptions'
+import { subscriptions } from '@/lib/api'
+
+vi.mock('@/lib/api', () => ({
+  subscriptions: {
+    candidates: vi.fn(),
+    detect: vi.fn(),
+    confirm: vi.fn(),
+    decline: vi.fn(),
+  },
+}))
+
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
+
+const candidate = {
+  id: 'c1',
+  merchant_key: 'netflix',
+  display_name: 'NETFLIX.COM',
+  currency: 'BRL',
+  account_id: null,
+  cadence: 'monthly' as const,
+  median_interval_days: 30,
+  latest_amount: 39.9,
+  first_seen: '2026-01-05',
+  last_seen: '2026-06-05',
+  occurrence_count: 6,
+  scores: { cadence_consistency: 1, occurrence_count: 6, amount_stability: 0.98 },
+  status: 'pending' as const,
+  created_at: '2026-06-06T00:00:00Z',
+}
+
+describe('DetectedSubscriptions', () => {
+  beforeEach(() => vi.clearAllMocks())
+
+  it('renders nothing when there is nothing to decide', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([])
+    const { container } = renderWithProviders(<DetectedSubscriptions />)
+    await waitFor(() => expect(subscriptions.candidates).toHaveBeenCalled())
+    expect(container.querySelector('[data-testid="detected-subscriptions"]')).toBeNull()
+  })
+
+  it('shows a candidate with its evidence and three answers', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([candidate])
+    renderWithProviders(<DetectedSubscriptions />)
+
+    expect(await screen.findByText('NETFLIX.COM')).toBeInTheDocument()
+    expect(screen.getByText(/6 charges since/)).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('recurring.subscriptions.trackAsBill') })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('recurring.subscriptions.watchOnly') })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: t('recurring.subscriptions.notRecurring') })).toBeInTheDocument()
+  })
+
+  it('confirms as a bill', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([candidate])
+    vi.mocked(subscriptions.confirm).mockResolvedValue({} as never)
+    const { user } = renderWithProviders(<DetectedSubscriptions />)
+
+    await user.click(await screen.findByRole('button', { name: t('recurring.subscriptions.trackAsBill') }))
+
+    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'bill' })
+  })
+
+  it('confirms as watch-only', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([candidate])
+    vi.mocked(subscriptions.confirm).mockResolvedValue({} as never)
+    const { user } = renderWithProviders(<DetectedSubscriptions />)
+
+    await user.click(await screen.findByRole('button', { name: t('recurring.subscriptions.watchOnly') }))
+
+    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'watch' })
+  })
+
+  it('declines', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([candidate])
+    vi.mocked(subscriptions.decline).mockResolvedValue(undefined)
+    const { user } = renderWithProviders(<DetectedSubscriptions />)
+
+    await user.click(await screen.findByRole('button', { name: t('recurring.subscriptions.notRecurring') }))
+
+    expect(subscriptions.decline).toHaveBeenCalledWith('c1')
+  })
+})

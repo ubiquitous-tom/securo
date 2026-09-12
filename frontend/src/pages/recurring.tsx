@@ -3,7 +3,7 @@ import { getAccountName, sortAccountsByDisplayName } from '@/lib/account-utils'
 import { useTranslation } from 'react-i18next'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { categories as categoriesApi, categoryGroups as categoryGroupsApi, recurring as recurringApi, accounts as accountsApi, currencies as currenciesApi } from '@/lib/api'
+import { categories as categoriesApi, categoryGroups as categoryGroupsApi, recurring as recurringApi, accounts as accountsApi, currencies as currenciesApi, subscriptions as subscriptionsApi } from '@/lib/api'
 import { extractApiError } from '@/lib/api-errors'
 import { localDateString } from '@/lib/date-utils'
 import { invalidateFinancialQueries } from '@/lib/invalidate-queries'
@@ -20,10 +20,11 @@ import {
   DialogFooter,
 } from '@/components/ui/dialog'
 import type { Category, CategoryGroup, RecurringTransaction } from '@/types'
-import { Pencil, Trash2, Plus, RefreshCw, Info } from 'lucide-react'
+import { Pencil, Trash2, Plus, RefreshCw, Info, Search } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { PageHeader } from '@/components/page-header'
 import { CategorySelect } from '@/components/category-select'
+import { DetectedSubscriptions } from '@/components/detected-subscriptions'
 import { DatePickerInput } from '@/components/ui/date-picker-input'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
 import { useAuth } from '@/contexts/auth-context'
@@ -146,6 +147,17 @@ function RecurringTab() {
     onError: () => toast.error(t('common.error')),
   })
 
+  const scanMutation = useMutation({
+    mutationFn: () => subscriptionsApi.detect(),
+    onSuccess: (summary) => {
+      queryClient.invalidateQueries({ queryKey: ['subscription-candidates'] })
+      if (summary.created === 0 && summary.updated === 0) {
+        toast.info(t('recurring.subscriptions.noneFound'))
+      }
+    },
+    onError: () => toast.error(t('common.error')),
+  })
+
   const frequencyLabel = (f: string) => {
     const map: Record<string, string> = {
       monthly: t('recurring.monthly'),
@@ -160,12 +172,27 @@ function RecurringTab() {
 
   return (
     <>
+      {canWrite && <DetectedSubscriptions />}
       <SectionCard>
         <SectionHeader
           title={t('recurring.title')}
           action={
             canWrite ? (
               <div className="flex gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="gap-1.5 h-8"
+                  onClick={() => scanMutation.mutate()}
+                  disabled={scanMutation.isPending}
+                >
+                  <Search size={12} />
+                  <span className="hidden sm:inline">
+                    {scanMutation.isPending
+                      ? t('recurring.subscriptions.scanning')
+                      : t('recurring.subscriptions.scan')}
+                  </span>
+                </Button>
                 <Button
                   variant="outline"
                   size="sm"
