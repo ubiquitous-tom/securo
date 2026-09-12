@@ -912,6 +912,11 @@ async def import_transactions(
         session.add(incoming)
         await session.flush()
         if recurring_link is not None:
+            # Unconditional: a no-op unless this is a subscription whose price
+            # actually moved.
+            await recurring_match_service.apply_price_change(
+                session, recurring_link, txn_data.amount, transaction_id=incoming.id
+            )
             recurring_match_service.advance_past(recurring_link, txn_data.date)
 
         await apply_rules_to_transaction(

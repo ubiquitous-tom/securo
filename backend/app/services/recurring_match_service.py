@@ -31,17 +31,20 @@ banks do not post charges of zero, but it is a difference rather than an
 identity.
 """
 import uuid
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.models.reconciliation import ReconciliationEvent
 from app.models.recurring_transaction import RecurringTransaction
 from app.models.transaction import Transaction
 from app.services import reconciliation_policy, reconciliation_rule_service
 from app.services.reconciliation_engine import Expectation, Movement, evaluate
+from app.services.text_similarity import merchant_key
 
 # Real-transaction sources a recurring charge can arrive under. Excludes
 # "recurring" itself: that is the generated placeholder, handled separately.
@@ -53,6 +56,11 @@ _REAL_SOURCES = ("sync", "ofx", "csv", "manual")
 #: the exact window would silently re-implement the rule in a second place,
 #: and the two would drift.
 _QUERY_WINDOW_DAYS = 5
+
+#: How far a subscription's price may move and still be the same
+#: subscription. Above this it is not a price change but a different charge,
+#: and pretending otherwise would silently rewrite the forecast.
+_PRICE_CHANGE_TOLERANCE = Decimal("0.25")
 
 
 def _as_movement(transaction: Transaction) -> Movement:
@@ -267,7 +275,148 @@ async def find_bill_for_incoming(
         if decision.port == "linked" and decision.score > best_score:
             best_score = decision.score
             best = recurring
+    if best is None:
+        return await _find_subscription_allowing_price_change(
+            session, user_id, account_id, amount, currency, tx_type, tx_date, description
+        )
     return best
+
+
+async def _find_subscription_allowing_price_change(
+    session: AsyncSession,
+    user_id: uuid.UUID,
+    account_id: uuid.UUID,
+    amount: Decimal,
+    currency: str,
+    tx_type: str,
+    tx_date: date,
+    description: Optional[str],
+) -> Optional[RecurringTransaction]:
+    """The same search, for subscriptions, with the amount gate widened.
+
+    Every other gate is the one `find_bill_for_incoming` applies — account,
+    currency, type, date window, description scoring. The tolerance is
+    enforced in SQL, and the engine is then handed an expectation whose
+    amount is the charge's, so `evaluate` scores the date and the description
+    and is not asked to have an opinion about an amount already checked.
+
+    That is deliberately not a change to `evaluate`: relaxing the compare
+    inside the engine would relax it for invoices and placeholders too.
+
+    Both descriptions are passed through `merchant_key` first. This is the one
+    path where a hand-named bill ("Netflix") meets a raw bank descriptor
+    ("NETFLIX.COM 4805*1234"), and `token_overlap` scores that pair 0.0 — the
+    ".COM" and the card digits are not words. Normalizing both sides leaves
+    the *threshold* where it belongs, in the policy, and only fixes what is
+    being compared.
+    """
+    from app.services.recurring_transaction_service import adjust_weekend_date
+
+    result = await session.execute(
+        select(RecurringTransaction).where(
+            RecurringTransaction.user_id == user_id,
+            RecurringTransaction.account_id == account_id,
+            RecurringTransaction.is_active.is_(True),
+            RecurringTransaction.is_subscription.is_(True),
+            # Exact matches were the caller's job and already failed.
+            RecurringTransaction.amount != amount,
+            RecurringTransaction.amount >= amount * (1 - _PRICE_CHANGE_TOLERANCE),
+            RecurringTransaction.amount <= amount * (1 + _PRICE_CHANGE_TOLERANCE),
+            RecurringTransaction.currency == currency,
+            RecurringTransaction.type == tx_type,
+        )
+    )
+    charge = Movement(
+        amount=amount,
+        currency=currency,
+        direction=tx_type,
+        when=tx_date,
+        description=merchant_key(description),
+        account_id=account_id,
+    )
+
+    best: Optional[RecurringTransaction] = None
+    best_score = -1.0
+    composed: Optional[dict] = None
+    for recurring in result.scalars():
+        if composed is None:
+            composed = await reconciliation_rule_service.resolve(
+                session,
+                recurring.workspace_id,
+                reconciliation_policy.MATCH_RECURRING["node"],
+            )
+        occurrence = adjust_weekend_date(
+            recurring.next_occurrence, recurring.weekend_adjustment
+        )
+        decision = evaluate(
+            charge,
+            [
+                replace(
+                    _as_occurrence(recurring, occurrence),
+                    amount=amount,
+                    description=merchant_key(recurring.description),
+                )
+            ],
+            reconciliation_rule_service.narrow_for_frequency(
+                composed, recurring.frequency
+            ),
+        )
+        if decision.port == "linked" and decision.score > best_score:
+            best_score = decision.score
+            best = recurring
+    return best
+
+
+async def apply_price_change(
+    session: AsyncSession,
+    recurring: RecurringTransaction,
+    new_amount: Decimal,
+    *,
+    transaction_id: Optional[uuid.UUID] = None,
+) -> bool:
+    """Record that a subscription's price moved, and move the bill with it.
+
+    Safe to call for every match: a non-subscription or an unchanged amount
+    returns False having written nothing, so the sync path needs one
+    unconditional call rather than a condition repeated at each call site.
+
+    The stored amount is updated, not merely flagged, because the forecast
+    reads it. A person who is told the price changed but still sees next
+    month projected at the old price has been told nothing useful.
+    """
+    old_amount = Decimal(recurring.amount or 0)
+    if not recurring.is_subscription or old_amount == new_amount:
+        return False
+
+    if recurring.amount_primary is not None and old_amount != 0:
+        # Keep the primary-currency figure proportional rather than
+        # re-deriving it: the rate that produced it is the rate that was
+        # right on the day, and this is the same money at a new price.
+        recurring.amount_primary = (
+            Decimal(recurring.amount_primary) / old_amount
+        ) * new_amount
+    recurring.previous_amount = old_amount
+    recurring.amount = new_amount
+    recurring.last_price_change_at = datetime.now(timezone.utc)
+
+    session.add(
+        ReconciliationEvent(
+            workspace_id=recurring.workspace_id,
+            action="price_changed",
+            transaction_id=transaction_id,
+            expectation_kind="recurring",
+            expectation_id=recurring.id,
+            amount=new_amount,
+            # Null user: the rules did this, nobody asked for it.
+            user_id=None,
+            detail={
+                "from": str(old_amount),
+                "to": str(new_amount),
+                "currency": recurring.currency,
+            },
+        )
+    )
+    return True
 
 
 def advance_past(recurring: RecurringTransaction, fulfilled_date: date) -> None:
