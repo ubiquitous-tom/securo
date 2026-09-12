@@ -21,6 +21,7 @@ from app.models.subscription_candidate import (
     SubscriptionCandidateTransaction,
 )
 from app.models.transaction import Transaction
+from app.services._query_filters import is_not_ignored
 from app.services import subscription_periodicity as periodicity
 from app.services.text_similarity import merchant_key
 
@@ -63,6 +64,13 @@ async def detect(
                     # Already tracked, which also excludes generated placeholders
                     # since those carry the bill's id.
                     Transaction.recurring_transaction_id.is_(None),
+                    # "Disregard this row" has to mean it everywhere. A broker
+                    # that reports both legs of one internal movement (Fidelity
+                    # bills a redemption and the card purchase it funded) leaves
+                    # a duplicate the user can only silence by ignoring it, and
+                    # a silenced charge proposing itself as a subscription makes
+                    # the ignore flag look broken.
+                    is_not_ignored(),
                     Transaction.date >= cutoff,
                     Transaction.date <= today,
                 )

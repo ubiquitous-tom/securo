@@ -285,6 +285,29 @@ async def test_transfer_legs_are_excluded(
     assert counts["created"] == 0
 
 
+async def test_ignored_charges_are_not_offered_as_subscriptions(
+    session, test_user, test_workspace, test_account
+):
+    """An ignore is an answer, and detection has to hear it.
+
+    Fidelity reports both legs of one internal movement, so a person's only
+    way to silence the duplicate is the ignore flag. If a silenced charge kept
+    proposing itself, the flag would look broken.
+    """
+    rows = await _monthly(
+        session, test_user, test_workspace, test_account,
+        "REDEMPTION FROM CORE ACCOUNT", "89.59",
+    )
+    for row in rows:
+        row.is_ignored = True
+    await session.flush()
+
+    counts = await detection.detect(session, test_workspace.id, today=date(2026, 7, 1))
+
+    assert counts["created"] == 0
+    assert (await session.execute(select(SubscriptionCandidate))).first() is None
+
+
 async def test_a_watch_only_subscription_is_not_projected(
     session, test_user, test_workspace, test_account
 ):
