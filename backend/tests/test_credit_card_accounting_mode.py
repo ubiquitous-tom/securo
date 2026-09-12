@@ -34,6 +34,7 @@ from app.services import (
 from app.services.credit_card_service import (
     apply_effective_date,
     compute_effective_date,
+    get_cycle_dates,
 )
 
 
@@ -96,6 +97,66 @@ class TestComputeEffectiveDate:
 
     def test_passthrough_when_both_missing(self):
         assert compute_effective_date(date(2026, 4, 3), None, None) == date(2026, 4, 3)
+
+
+# ---------------------------------------------------------------------------
+# Unit tests: get_cycle_dates — the close/due pair shown on the account header.
+# ---------------------------------------------------------------------------
+
+
+class TestGetCycleDates:
+    """The nearest upcoming cycle. Invariant: next_close < next_due, always —
+    a statement closes before the bill it produced falls due."""
+
+    def test_due_earlier_in_month_than_close_walks_back(self):
+        # U.S. Bank Shield: close 14, due 10 of the following month.
+        # From Sep 12 the next due is Oct 10, whose cycle closed Sep 14.
+        cycle = get_cycle_dates(14, 10, date(2026, 9, 12))
+        assert cycle["next_close_date"] == date(2026, 9, 14)
+        assert cycle["next_due_date"] == date(2026, 10, 10)
+
+    def test_due_later_in_month_than_close_stays_in_month(self):
+        # Prime Store Card: close 4, due 28 of the same month.
+        cycle = get_cycle_dates(4, 28, date(2026, 9, 12))
+        assert cycle["next_close_date"] == date(2026, 9, 4)
+        assert cycle["next_due_date"] == date(2026, 9, 28)
+
+    def test_equal_close_and_due_day_walks_back_a_month(self):
+        # Apple Card: the statement closes on the last day of the month and is
+        # due on the last day of the NEXT month, so both days are 31. The close
+        # must not collapse onto the due date — the Sep 30 bill closed Aug 31.
+        cycle = get_cycle_dates(31, 31, date(2026, 9, 12))
+        assert cycle["next_close_date"] == date(2026, 8, 31)
+        assert cycle["next_due_date"] == date(2026, 9, 30)
+
+    def test_equal_day_walk_back_clamps_to_short_month(self):
+        # Same card, but the walk-back lands in February: the Mar 31 bill closed
+        # Feb 28 (2026 is not a leap year), not on a nonexistent Feb 31.
+        cycle = get_cycle_dates(31, 31, date(2026, 3, 1))
+        assert cycle["next_close_date"] == date(2026, 2, 28)
+        assert cycle["next_due_date"] == date(2026, 3, 31)
+
+    def test_equal_day_walk_back_crosses_year_boundary(self):
+        # A January due date walks back into the previous December.
+        cycle = get_cycle_dates(31, 31, date(2027, 1, 5))
+        assert cycle["next_close_date"] == date(2026, 12, 31)
+        assert cycle["next_due_date"] == date(2027, 1, 31)
+
+    def test_close_always_precedes_due(self):
+        # The invariant the docstring promises, swept across every day pairing.
+        for close_day in range(1, 32):
+            for due_day in range(1, 32):
+                cycle = get_cycle_dates(close_day, due_day, date(2026, 9, 12))
+                assert cycle["next_close_date"] < cycle["next_due_date"], (
+                    f"close {close_day} / due {due_day} produced "
+                    f"{cycle['next_close_date']} >= {cycle['next_due_date']}"
+                )
+
+    def test_missing_due_day_falls_back_to_next_close(self):
+        # Line of credit with no statement period: due day only, no close.
+        cycle = get_cycle_dates(None, 16, date(2026, 9, 12))
+        assert cycle["next_close_date"] is None
+        assert cycle["next_due_date"] == date(2026, 9, 16)
 
     def test_close_and_due_same_day(self):
         # Edge: close and due are the same calendar day. A cycle where the

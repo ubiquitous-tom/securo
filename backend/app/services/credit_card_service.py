@@ -37,10 +37,14 @@ def get_cycle_dates(
     if statement_close_day:
         if next_due:
             # Pick the close that belongs to next_due's cycle: try same month first;
-            # if it lands after the due date, walk back one month (with end-of-month clamping).
+            # if it lands on or after the due date, walk back one month (with
+            # end-of-month clamping). "On" counts too: a statement cannot close and
+            # fall due the same day, so an equal close/due day (Apple Card bills a
+            # month-end statement on the last day of the FOLLOWING month) means the
+            # due date belongs to the previous month's close.
             anchor = next_due
             candidate = _clamp_day(anchor.year, anchor.month, statement_close_day)
-            if candidate > anchor:
+            if candidate >= anchor:
                 if anchor.month == 1:
                     candidate = _clamp_day(anchor.year - 1, 12, statement_close_day)
                 else:
