@@ -16,7 +16,7 @@ import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
 import { reconciliation as reconciliationApi } from '@/lib/api'
 import type { ReconciliationHistoryEvent } from '@/types'
-import { Link2, Link2Off, HelpCircle, Check, X, Clock } from 'lucide-react'
+import { Link2, Link2Off, HelpCircle, Check, X, Clock, TrendingUp } from 'lucide-react'
 import { formatCurrency } from '@/lib/format'
 import { useDisplayLocale, useDateLocale } from '@/hooks/use-display-locale'
 import { usePrivacyMode } from '@/hooks/use-privacy-mode'
@@ -32,7 +32,7 @@ function SectionCard({ children }: { children: React.ReactNode }) {
   )
 }
 
-/** The six verbs, each with the shape a reader can scan for. */
+/** The seven verbs, each with the shape a reader can scan for. */
 const LOOK: Record<
   ReconciliationHistoryEvent['action'],
   { icon: typeof Link2; tone: string }
@@ -48,6 +48,9 @@ const LOOK: Record<
   declined: { icon: X, tone: 'text-muted-foreground' },
   expired: { icon: Clock, tone: 'text-muted-foreground' },
   unlinked: { icon: Link2Off, tone: 'text-rose-500' },
+  // Amber like `suggested`: nobody did anything wrong, but it is
+  // something the person may want to look at.
+  price_changed: { icon: TrendingUp, tone: 'text-amber-600' },
 }
 
 const SHOWN_AT_FIRST = 8

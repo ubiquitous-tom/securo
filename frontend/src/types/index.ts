@@ -1547,7 +1547,14 @@ export interface ReconciliationSuggestion {
 export interface ReconciliationHistoryEvent {
   id: string
   at: string
-  action: 'linked' | 'suggested' | 'accepted' | 'declined' | 'expired' | 'unlinked'
+  action:
+    | 'linked'
+    | 'suggested'
+    | 'accepted'
+    | 'declined'
+    | 'expired'
+    | 'unlinked'
+    | 'price_changed'
   expectation_kind: 'invoice' | 'recurring'
   expectation_id: string
   expectation_label?: string | null
