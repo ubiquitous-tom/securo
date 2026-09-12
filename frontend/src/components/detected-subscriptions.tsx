@@ -10,9 +10,10 @@ import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
-import { subscriptions } from '@/lib/api'
+import { getAccountName } from '@/lib/account-utils'
+import { accounts as accountsApi, subscriptions } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
-import type { SubscriptionCandidate } from '@/types'
+import type { Account, SubscriptionCandidate } from '@/types'
 
 export function DetectedSubscriptions() {
   const { t, i18n } = useTranslation()
@@ -25,6 +26,15 @@ export function DetectedSubscriptions() {
     queryKey: ['subscription-candidates'],
     queryFn: subscriptions.candidates,
   })
+
+  // Which account a charge hits is half of recognising it: a bare "Interest" or
+  // "MONTHLY SERVICE FEE" says nothing, the same line against "Apple Card" says
+  // everything. Same key the rest of the app uses, so this is a cache read.
+  const { data: accounts = [] } = useQuery<Account[]>({
+    queryKey: ['accounts'],
+    queryFn: () => accountsApi.list(),
+  })
+  const accountNames = new Map(accounts.map((a) => [a.id, getAccountName(a)]))
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['subscription-candidates'] })
@@ -70,13 +80,25 @@ export function DetectedSubscriptions() {
         {candidates.map((candidate) => (
           <li
             key={candidate.id}
-            className="px-4 sm:px-5 py-3 border-b border-border last:border-0 flex flex-wrap items-center justify-between gap-3"
+            className="px-4 sm:px-5 py-3 border-b border-border last:border-0 flex items-center justify-between gap-3"
           >
-            <div className="min-w-0">
-              <p className="truncate text-sm font-medium text-foreground">
+            {/* flex-1 + min-w-0 is what makes `truncate` bite: without a
+                flex basis the column sizes to its content and a bank's
+                80-character ACH memo shoves the buttons off the row. */}
+            <div className="min-w-0 flex-1">
+              <p
+                className="truncate text-sm font-medium text-foreground"
+                title={candidate.display_name}
+              >
                 {candidate.display_name}
+                {accountNames.has(candidate.account_id ?? '') && (
+                  <span className="font-normal text-muted-foreground">
+                    {' · '}
+                    {accountNames.get(candidate.account_id ?? '')}
+                  </span>
+                )}
               </p>
-              <p className="text-xs text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 {t('recurring.subscriptions.evidence', {
                   count: candidate.occurrence_count,
                   since: new Date(candidate.first_seen + 'T00:00:00').toLocaleDateString(
@@ -96,7 +118,7 @@ export function DetectedSubscriptions() {
                 {t(`recurring.${candidate.cadence}`)}
               </p>
             </div>
-            <div className="flex flex-wrap gap-2">
+            <div className="flex shrink-0 gap-2">
               <Button
                 size="sm"
                 className="h-8"

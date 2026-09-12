@@ -3,9 +3,10 @@ import { screen, waitFor } from '@testing-library/react'
 
 import { renderWithProviders, t } from '@/test/utils'
 import { DetectedSubscriptions } from './detected-subscriptions'
-import { subscriptions } from '@/lib/api'
+import { accounts, subscriptions } from '@/lib/api'
 
 vi.mock('@/lib/api', () => ({
+  accounts: { list: vi.fn(async () => []) },
   subscriptions: {
     candidates: vi.fn(),
     detect: vi.fn(),
@@ -52,6 +53,18 @@ describe('DetectedSubscriptions', () => {
     expect(screen.getByRole('button', { name: t('recurring.subscriptions.trackAsBill') })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: t('recurring.subscriptions.watchOnly') })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: t('recurring.subscriptions.notRecurring') })).toBeInTheDocument()
+  })
+
+  it('names the account a charge hits, because "Interest" alone says nothing', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([
+      { ...candidate, display_name: 'Interest', account_id: 'a1' },
+    ])
+    vi.mocked(accounts.list).mockResolvedValue([
+      { id: 'a1', name: 'Apple Card', display_name: null },
+    ] as never)
+    renderWithProviders(<DetectedSubscriptions />)
+
+    expect(await screen.findByText(/Apple Card/)).toBeInTheDocument()
   })
 
   it('confirms as a bill', async () => {

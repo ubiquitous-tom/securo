@@ -137,6 +137,43 @@ async def test_a_clean_monthly_series_becomes_one_pending_candidate(
     assert len(members) == 6
 
 
+async def test_the_payee_names_the_candidate_when_the_descriptor_does_not(
+    session, test_user, test_workspace, test_account
+):
+    # A bank descriptor can be a form letter: Wells Fargo opens every ACH row
+    # with "RECURRING PAYMENT AUTHORIZED ON", which identifies nobody. The
+    # payee is the user's own answer, so it wins.
+    rows = [
+        _charge(
+            test_user, test_workspace, test_account,
+            "RECURRING PAYMENT AUTHORIZED ON 03/14 SP APPLE.COM/BILL",
+            "13.99", date(2026, 1 + offset, 5), payee="Apple One",
+        )
+        for offset in range(4)
+    ]
+    session.add_all(rows)
+    await session.flush()
+
+    await detection.detect(session, test_workspace.id, today=date(2026, 5, 1))
+
+    candidate = (await session.execute(select(SubscriptionCandidate))).scalar_one()
+    assert candidate.display_name == "Apple One"
+
+
+async def test_the_descriptor_still_names_a_candidate_with_no_payee(
+    session, test_user, test_workspace, test_account
+):
+    await _monthly(
+        session, test_user, test_workspace, test_account,
+        "NETFLIX.COM 4805*1234", "39.90", months=4,
+    )
+
+    await detection.detect(session, test_workspace.id, today=date(2026, 5, 1))
+
+    candidate = (await session.execute(select(SubscriptionCandidate))).scalar_one()
+    assert candidate.display_name == "NETFLIX.COM 4805*1234"
+
+
 async def test_a_supermarket_is_not_a_subscription(
     session, test_user, test_workspace, test_account
 ):

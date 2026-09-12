@@ -209,7 +209,14 @@ def _score(members: list[Transaction]) -> Optional[dict[str, object]]:
 
     latest = ordered[-1]
     return {
-        "display_name": (latest.original_description or latest.description or "")[:200],
+        # Same precedence as `_group_key`: the payee is the person's own answer
+        # to "who is this", so it beats the raw descriptor. Wells Fargo names
+        # every ACH row "RECURRING PAYMENT AUTHORIZED ON …", which identifies
+        # nothing; `Transaction.payee` is denormalized off the payee record, so
+        # reading it costs no join.
+        "display_name": (
+            latest.payee or latest.original_description or latest.description or ""
+        )[:200],
         "account_id": latest.account_id,
         "cadence": cadence,
         "median_interval_days": median_gap,
