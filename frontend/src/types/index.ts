@@ -607,6 +607,41 @@ export interface RecurringTransaction {
   next_occurrence: string
   amount_primary: number | null
   fx_rate_used: number | null
+  is_subscription: boolean
+  detected: boolean
+  include_in_forecast: boolean
+  last_price_change_at: string | null
+  price_change_acknowledged_at: string | null
+  previous_amount: number | null
+}
+
+export type SubscriptionCadence = RecurringTransaction['frequency']
+
+export interface SubscriptionCandidate {
+  id: string
+  merchant_key: string
+  display_name: string
+  currency: string
+  account_id: string | null
+  cadence: SubscriptionCadence
+  median_interval_days: number
+  latest_amount: number
+  first_seen: string
+  last_seen: string
+  occurrence_count: number
+  scores: {
+    cadence_consistency: number
+    occurrence_count: number
+    amount_stability: number
+  }
+  status: 'pending' | 'confirmed' | 'declined'
+  created_at: string
+}
+
+export interface DetectionSummary {
+  created: number
+  updated: number
+  skipped: number
 }
 
 export interface ProjectedTransaction {

@@ -1113,7 +1113,24 @@
     "autoGenerate": "लेन-देन अपने आप बनाएँ",
     "autoGenerateHelp": "हर बार यह बिल देय होने पर एक लेन-देन बनाएँ। असल शुल्क का इंतज़ार करने के लिए इसे बंद करें (जैसे, बैंक सिंक से) और तब तक इसे केवल आने वाले के रूप में दिखाएँ।",
     "fxEstimate": "नवीनतम विनिमय दर ({{rate}}) के आधार पर अनुमान। अंतिम राशि बदल सकती है।",
-    "confirmDeleteDescription": "आवर्ती परिभाषा \"{{description}}\" स्थायी रूप से हट जाएगी। मौजूदा लेन-देन बने रहेंगे लेकिन उनका आवर्ती लिंक खो जाएगा। यह कार्रवाई पूर्ववत नहीं की जा सकती।"
+    "confirmDeleteDescription": "आवर्ती परिभाषा \"{{description}}\" स्थायी रूप से हट जाएगी। मौजूदा लेन-देन बने रहेंगे लेकिन उनका आवर्ती लिंक खो जाएगा। यह कार्रवाई पूर्ववत नहीं की जा सकती।",
+    "subscriptions": {
+      "title": "Detected subscriptions",
+      "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",
+      "scan": "Scan history",
+      "scanning": "Scanning…",
+      "noneFound": "No new repeating charges found.",
+      "evidence": "{{count}} charges since {{since}}, every {{days}} days",
+      "amountStability": "amounts within {{percent}}%",
+      "trackAsBill": "Track as bill",
+      "watchOnly": "Watch only",
+      "notRecurring": "Not recurring",
+      "watchOnlyHint": "Tracked and price-watched, kept out of forecasts.",
+      "confirmed": "Now tracking {{name}}",
+      "declined": "Won't suggest {{name}} again",
+      "priceChanged": "was {{amount}}",
+      "dismissPriceChange": "Dismiss price change"
+    }
   },
   "rules": {
     "searchPlaceholder": "नियम खोजें...",
@@ -2418,7 +2435,8 @@
         "suggested": "{{name}} के सामने सुझाया गया",
         "declined": "{{name}} के लिए सुझाव खारिज किया गया",
         "expired": "सुझाव की अवधि खत्म: {{name}}",
-        "unlinked": "{{name}} से अलग किया गया"
+        "unlinked": "{{name}} से अलग किया गया",
+        "price_changed": "Price changed for {{name}}"
       },
       "empty": "अभी कुछ नहीं। जैसे-जैसे मिलान जोड़ता है, पूछता है और जवाब पाता है, यह भरता जाएगा।"
     },

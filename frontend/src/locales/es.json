@@ -1114,7 +1114,24 @@
     "autoGenerate": "Generar transacciones automáticamente",
     "autoGenerateHelp": "Crea una transacción cada vez que vence esta factura. Desactívalo para esperar el cargo real (por ejemplo, de la sincronización bancaria) y mostrarla solo como próxima hasta entonces.",
     "fxEstimate": "Estimación basada en el último tipo de cambio ({{rate}}). El importe final puede cambiar.",
-    "confirmDeleteDescription": "La definición recurrente \"{{description}}\" se eliminará permanentemente. Las transacciones existentes permanecerán, pero perderán su vínculo recurrente. Esta acción no se puede deshacer."
+    "confirmDeleteDescription": "La definición recurrente \"{{description}}\" se eliminará permanentemente. Las transacciones existentes permanecerán, pero perderán su vínculo recurrente. Esta acción no se puede deshacer.",
+    "subscriptions": {
+      "title": "Detected subscriptions",
+      "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",
+      "scan": "Scan history",
+      "scanning": "Scanning…",
+      "noneFound": "No new repeating charges found.",
+      "evidence": "{{count}} charges since {{since}}, every {{days}} days",
+      "amountStability": "amounts within {{percent}}%",
+      "trackAsBill": "Track as bill",
+      "watchOnly": "Watch only",
+      "notRecurring": "Not recurring",
+      "watchOnlyHint": "Tracked and price-watched, kept out of forecasts.",
+      "confirmed": "Now tracking {{name}}",
+      "declined": "Won't suggest {{name}} again",
+      "priceChanged": "was {{amount}}",
+      "dismissPriceChange": "Dismiss price change"
+    }
   },
   "rules": {
     "searchPlaceholder": "Buscar reglas...",
@@ -2419,7 +2436,8 @@
         "suggested": "Propuesto para {{name}}",
         "declined": "Sugerencia descartada para {{name}}",
         "expired": "Sugerencia caducada: {{name}}",
-        "unlinked": "Desvinculado de {{name}}"
+        "unlinked": "Desvinculado de {{name}}",
+        "price_changed": "Price changed for {{name}}"
       },
       "empty": "Nada aún. Esto se llena a medida que la conciliación vincula, pregunta y se responde."
     },

@@ -1115,7 +1115,24 @@
     "autoGenerateHelp": "Maak een transactie aan elke keer dat deze rekening moet worden betaald. Schakel uit om te wachten op de werkelijke afschrijving (bijvoorbeeld via banksynchronisatie) en toon deze tot die tijd alleen als aankomend.",
     "fxEstimate": "Schatting gebaseerd op de laatste wisselkoers ({{rate}}). Het eindbedrag kan veranderen.",
     "confirmDeleteTitle": "Terugkerende transactie verwijderen?",
-    "confirmDeleteDescription": "De terugkerende definitie \"{{description}}\" wordt permanent verwijderd. Bestaande transacties blijven bestaan, maar verliezen hun koppeling met de terugkerende transactie. Deze actie kan niet ongedaan worden gemaakt."
+    "confirmDeleteDescription": "De terugkerende definitie \"{{description}}\" wordt permanent verwijderd. Bestaande transacties blijven bestaan, maar verliezen hun koppeling met de terugkerende transactie. Deze actie kan niet ongedaan worden gemaakt.",
+    "subscriptions": {
+      "title": "Detected subscriptions",
+      "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",
+      "scan": "Scan history",
+      "scanning": "Scanning…",
+      "noneFound": "No new repeating charges found.",
+      "evidence": "{{count}} charges since {{since}}, every {{days}} days",
+      "amountStability": "amounts within {{percent}}%",
+      "trackAsBill": "Track as bill",
+      "watchOnly": "Watch only",
+      "notRecurring": "Not recurring",
+      "watchOnlyHint": "Tracked and price-watched, kept out of forecasts.",
+      "confirmed": "Now tracking {{name}}",
+      "declined": "Won't suggest {{name}} again",
+      "priceChanged": "was {{amount}}",
+      "dismissPriceChange": "Dismiss price change"
+    }
   },
   "rules": {
     "searchPlaceholder": "Regels zoeken...",
@@ -2420,7 +2437,8 @@
         "suggested": "Voorgesteld voor {{name}}",
         "declined": "Voorstel voor {{name}} afgewezen",
         "expired": "Voorstel verlopen: {{name}}",
-        "unlinked": "Ontkoppeld van {{name}}"
+        "unlinked": "Ontkoppeld van {{name}}",
+        "price_changed": "Price changed for {{name}}"
       },
       "empty": "Nog niets. Dit vult zich terwijl het afletteren koppelt, vraagt en antwoord krijgt."
     },

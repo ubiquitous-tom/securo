@@ -30,6 +30,8 @@ import type {
   InvoiceSettings,
   InvoiceSummary,
   RecurringTransaction,
+  SubscriptionCandidate,
+  DetectionSummary,
   ProjectedTransaction,
   TransactionCalendarResponse,
   Budget,
@@ -1122,6 +1124,36 @@ export const recurring = {
   },
   generate: async (): Promise<{ generated: number }> => {
     const { data } = await api.post('/recurring-transactions/generate')
+    return data
+  },
+}
+
+export const subscriptions = {
+  detect: async (): Promise<DetectionSummary> => {
+    const { data } = await api.post('/recurring-transactions/detect')
+    return data
+  },
+  candidates: async (): Promise<SubscriptionCandidate[]> => {
+    const { data } = await api.get('/recurring-transactions/candidates')
+    return data
+  },
+  confirm: async (
+    id: string,
+    body: { mode: 'bill' | 'watch'; category_id?: string | null },
+  ): Promise<RecurringTransaction> => {
+    const { data } = await api.post(
+      `/recurring-transactions/candidates/${id}/confirm`,
+      body,
+    )
+    return data
+  },
+  decline: async (id: string): Promise<void> => {
+    await api.post(`/recurring-transactions/candidates/${id}/decline`)
+  },
+  acknowledgePriceChange: async (id: string): Promise<RecurringTransaction> => {
+    const { data } = await api.post(
+      `/recurring-transactions/${id}/acknowledge-price-change`,
+    )
     return data
   },
 }

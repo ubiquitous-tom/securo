@@ -1126,7 +1126,24 @@
     "autoGenerate": "Створювати транзакції автоматично",
     "autoGenerateHelp": "Створює транзакцію щоразу, коли настає термін оплати. Вимкніть, щоб дочекатися реального списання (наприклад, із банківської синхронізації) і до того часу показувати її лише як майбутню.",
     "fxEstimate": "Оцінка на основі останнього курсу ({{rate}}). Підсумкова сума може змінитися.",
-    "confirmDeleteDescription": "Визначення регулярної транзакції «{{description}}» буде видалено назавжди. Наявні транзакції залишаться, але втратять зв’язок із регулярною транзакцією. Цю дію не можна скасувати."
+    "confirmDeleteDescription": "Визначення регулярної транзакції «{{description}}» буде видалено назавжди. Наявні транзакції залишаться, але втратять зв’язок із регулярною транзакцією. Цю дію не можна скасувати.",
+    "subscriptions": {
+      "title": "Detected subscriptions",
+      "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",
+      "scan": "Scan history",
+      "scanning": "Scanning…",
+      "noneFound": "No new repeating charges found.",
+      "evidence": "{{count}} charges since {{since}}, every {{days}} days",
+      "amountStability": "amounts within {{percent}}%",
+      "trackAsBill": "Track as bill",
+      "watchOnly": "Watch only",
+      "notRecurring": "Not recurring",
+      "watchOnlyHint": "Tracked and price-watched, kept out of forecasts.",
+      "confirmed": "Now tracking {{name}}",
+      "declined": "Won't suggest {{name}} again",
+      "priceChanged": "was {{amount}}",
+      "dismissPriceChange": "Dismiss price change"
+    }
   },
   "rules": {
     "searchPlaceholder": "Пошук правил...",
@@ -2431,7 +2448,8 @@
         "suggested": "Запропоновано для {{name}}",
         "declined": "Пропозицію щодо {{name}} відхилено",
         "expired": "Пропозиція минула: {{name}}",
-        "unlinked": "Зв’язок з {{name}} знято"
+        "unlinked": "Зв’язок з {{name}} знято",
+        "price_changed": "Price changed for {{name}}"
       },
       "empty": "Поки нічого. Тут з’явиться те, що зіставлення пов’язало, запитало й отримало у відповідь."
     },

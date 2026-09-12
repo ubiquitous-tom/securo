@@ -1114,7 +1114,24 @@
     "autoGenerate": "Gerar transações automaticamente",
     "autoGenerateHelp": "Cria uma transação sempre que esta conta vence. Desativa para aguardar o lançamento real (por exemplo, da sincronização bancária) e mostrá-la apenas como prevista até lá.",
     "fxEstimate": "Estimativa baseada na última taxa de câmbio ({{rate}}). O valor final pode mudar.",
-    "confirmDeleteDescription": "A definição recorrente \"{{description}}\" será eliminada permanentemente. As transações existentes manter-se-ão, mas perderão a ligação recorrente. Esta ação não pode ser desfeita."
+    "confirmDeleteDescription": "A definição recorrente \"{{description}}\" será eliminada permanentemente. As transações existentes manter-se-ão, mas perderão a ligação recorrente. Esta ação não pode ser desfeita.",
+    "subscriptions": {
+      "title": "Detected subscriptions",
+      "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",
+      "scan": "Scan history",
+      "scanning": "Scanning…",
+      "noneFound": "No new repeating charges found.",
+      "evidence": "{{count}} charges since {{since}}, every {{days}} days",
+      "amountStability": "amounts within {{percent}}%",
+      "trackAsBill": "Track as bill",
+      "watchOnly": "Watch only",
+      "notRecurring": "Not recurring",
+      "watchOnlyHint": "Tracked and price-watched, kept out of forecasts.",
+      "confirmed": "Now tracking {{name}}",
+      "declined": "Won't suggest {{name}} again",
+      "priceChanged": "was {{amount}}",
+      "dismissPriceChange": "Dismiss price change"
+    }
   },
   "rules": {
     "searchPlaceholder": "Procurar regras...",
@@ -2419,7 +2436,8 @@
         "suggested": "Sugerido para {{name}}",
         "declined": "Sugestão recusada para {{name}}",
         "expired": "Sugestão expirou: {{name}}",
-        "unlinked": "Vínculo desfeito com {{name}}"
+        "unlinked": "Vínculo desfeito com {{name}}",
+        "price_changed": "Price changed for {{name}}"
       },
       "empty": "Nada ainda. Isto preenche-se à medida que a conciliação liga, pergunta e é respondida."
     },
