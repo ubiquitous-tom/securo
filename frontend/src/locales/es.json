@@ -1115,12 +1115,6 @@
     "autoGenerateHelp": "Crea una transacción cada vez que vence esta factura. Desactívalo para esperar el cargo real (por ejemplo, de la sincronización bancaria) y mostrarla solo como próxima hasta entonces.",
     "fxEstimate": "Estimación basada en el último tipo de cambio ({{rate}}). El importe final puede cambiar.",
     "confirmDeleteDescription": "La definición recurrente \"{{description}}\" se eliminará permanentemente. Las transacciones existentes permanecerán, pero perderán su vínculo recurrente. Esta acción no se puede deshacer.",
-    "selectedCount": "{{count}} seleccionados",
-    "selectAll": "Seleccionar todo",
-    "selectRow": "Seleccionar {{description}}",
-    "applyToSelected": "Aplicar a los seleccionados",
-    "clearSelection": "Borrar selección",
-    "bulkCategorized": "{{count}} facturas categorizadas",
     "subscriptions": {
       "title": "Detected subscriptions",
       "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",

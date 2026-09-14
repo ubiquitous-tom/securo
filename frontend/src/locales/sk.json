@@ -1190,12 +1190,6 @@
     "autoGenerateHelp": "Vytvorí transakciu vždy, keď je táto platba splatná. Vypni, ak chceš počkať na skutočnú platbu (napr. zo synchronizácie banky) a dovtedy ju zobrazovať len ako nadchádzajúcu.",
     "fxEstimate": "Odhad podľa posledného výmenného kurzu ({{rate}}). Konečná suma sa môže zmeniť.",
     "confirmDeleteDescription": "Opakovaná definícia „{{description}}“ bude natrvalo vymazaná. Existujúce transakcie zostanú, ale stratia prepojenie na opakovanie. Túto akciu nie je možné vrátiť späť.",
-    "selectedCount": "{{count}} vybraných",
-    "selectAll": "Vybrať všetko",
-    "selectRow": "Vybrať {{description}}",
-    "applyToSelected": "Použiť na vybrané",
-    "clearSelection": "Zrušiť výber",
-    "bulkCategorized": "{{count}} položiek zaradených do kategórie",
     "subscriptions": {
       "title": "Detected subscriptions",
       "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",

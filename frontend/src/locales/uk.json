@@ -1127,12 +1127,6 @@
     "autoGenerateHelp": "Створює транзакцію щоразу, коли настає термін оплати. Вимкніть, щоб дочекатися реального списання (наприклад, із банківської синхронізації) і до того часу показувати її лише як майбутню.",
     "fxEstimate": "Оцінка на основі останнього курсу ({{rate}}). Підсумкова сума може змінитися.",
     "confirmDeleteDescription": "Визначення регулярної транзакції «{{description}}» буде видалено назавжди. Наявні транзакції залишаться, але втратять зв’язок із регулярною транзакцією. Цю дію не можна скасувати.",
-    "selectedCount": "Вибрано: {{count}}",
-    "selectAll": "Вибрати все",
-    "selectRow": "Вибрати {{description}}",
-    "applyToSelected": "Застосувати до вибраних",
-    "clearSelection": "Очистити вибір",
-    "bulkCategorized": "Категоризовано {{count}} рахунків",
     "subscriptions": {
       "title": "Detected subscriptions",
       "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",

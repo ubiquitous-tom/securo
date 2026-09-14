@@ -1172,12 +1172,6 @@
     "autoGenerateHelp": "Tworzy transakcję za każdym razem, gdy ten rachunek jest wymagalny. Wyłącz, aby poczekać na rzeczywiste obciążenie (np. z synchronizacji bankowej) i do tego czasu pokazywać je tylko jako nadchodzące.",
     "fxEstimate": "Szacunek na podstawie najnowszego kursu wymiany ({{rate}}). Ostateczna kwota może się zmienić.",
     "confirmDeleteDescription": "Definicja transakcji cyklicznej „{{description}}” zostanie trwale usunięta. Istniejące transakcje pozostaną, ale utracą powiązanie z transakcją cykliczną. Tej operacji nie można cofnąć.",
-    "selectedCount": "Wybrano {{count}}",
-    "selectAll": "Wybierz wszystkie",
-    "selectRow": "Wybierz {{description}}",
-    "applyToSelected": "Zastosuj do wybranych",
-    "clearSelection": "Wyczyść wybór",
-    "bulkCategorized": "Skategoryzowano {{count}} rachunków",
     "subscriptions": {
       "title": "Detected subscriptions",
       "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",
