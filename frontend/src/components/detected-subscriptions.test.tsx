@@ -119,6 +119,38 @@ describe('DetectedSubscriptions', () => {
     expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'bill', category_id: 'cat1' })
   })
 
+  it('fills in one category for every checked candidate at once', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([
+      candidate,
+      { ...candidate, id: 'c2', display_name: 'Spotify' },
+    ])
+    vi.mocked(subscriptions.confirm).mockResolvedValue({} as never)
+    vi.mocked(categories.list).mockResolvedValue([
+      { id: 'cat1', name: 'Entertainment', group_id: null } as never,
+    ])
+    const { user } = renderWithProviders(<DetectedSubscriptions />)
+
+    await screen.findByText('NETFLIX.COM')
+    await user.click(screen.getByRole('checkbox', { name: t('recurring.selectRow', { description: 'NETFLIX.COM' }) }))
+    await user.click(screen.getByRole('checkbox', { name: t('recurring.selectRow', { description: 'Spotify' }) }))
+    expect(screen.getByText(t('recurring.selectedCount', { count: 2 }))).toBeInTheDocument()
+
+    // The bulk toolbar's own picker is the first "No category" trigger on
+    // the page — the two rows underneath have one each too.
+    await user.click(screen.getAllByRole('button', { name: /no category/i })[0])
+    await user.click(await screen.findByText('Entertainment'))
+    await user.click(screen.getByRole('button', { name: t('recurring.applyToSelected') }))
+
+    // The bulk toolbar is gone; each row now carries the picked category on
+    // its own confirm click.
+    expect(screen.queryByText(t('recurring.selectedCount', { count: 2 }))).not.toBeInTheDocument()
+    const trackButtons = screen.getAllByRole('button', { name: t('recurring.subscriptions.trackAsBill') })
+    await user.click(trackButtons[0])
+    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'bill', category_id: 'cat1' })
+    await user.click(trackButtons[1])
+    expect(subscriptions.confirm).toHaveBeenCalledWith('c2', { mode: 'bill', category_id: 'cat1' })
+  })
+
   it('declines', async () => {
     vi.mocked(subscriptions.candidates).mockResolvedValue([candidate])
     vi.mocked(subscriptions.decline).mockResolvedValue(undefined)

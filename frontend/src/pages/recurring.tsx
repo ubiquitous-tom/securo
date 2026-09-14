@@ -74,6 +74,11 @@ function RecurringTab() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<RecurringTransaction | null>(null)
   const [deletingRecurring, setDeletingRecurring] = useState<RecurringTransaction | null>(null)
+  // Every bill subscription detection ever confirmed came out with no
+  // category — the picker below exists to fix that in one pass instead of
+  // twenty-three separate edits.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkCategoryId, setBulkCategoryId] = useState('')
 
   const { data: recurringList } = useQuery({
     queryKey: ['recurring'],
@@ -136,6 +141,22 @@ function RecurringTab() {
     onError: (err: unknown) => {
       toast.error(extractApiError(err, t('common.error')))
     },
+  })
+
+  // No bulk endpoint exists and twenty-some rows doesn't justify one — the
+  // existing single-row PATCH, fired once per selected id, is the whole
+  // "bulk" operation.
+  const bulkCategorizeMutation = useMutation({
+    mutationFn: (ids: string[]) =>
+      Promise.all(ids.map((id) => recurringApi.update(id, { category_id: bulkCategoryId || null }))),
+    onSuccess: (_data, ids) => {
+      invalidateFinancialQueries(queryClient)
+      queryClient.invalidateQueries({ queryKey: ['recurring'] })
+      setSelectedIds(new Set())
+      setBulkCategoryId('')
+      toast.success(t('recurring.bulkCategorized', { count: ids.length }))
+    },
+    onError: () => toast.error(t('common.error')),
   })
 
   const generateMutation = useMutation({
@@ -211,11 +232,56 @@ function RecurringTab() {
             ) : undefined
           }
         />
+        {canWrite && selectedIds.size > 0 && (
+          <div className="px-4 sm:px-5 py-2.5 border-b border-border bg-muted/40 flex flex-wrap items-center gap-2">
+            <span className="text-xs font-medium text-muted-foreground">
+              {t('recurring.selectedCount', { count: selectedIds.size })}
+            </span>
+            <CategorySelect
+              value={bulkCategoryId}
+              onChange={setBulkCategoryId}
+              categories={categoriesList ?? []}
+              groups={categoryGroupsList ?? []}
+              allowNone
+              className="h-8 max-w-56"
+              placeholder={t('transactions.selectCategory')}
+            />
+            <Button
+              size="sm"
+              className="h-8"
+              disabled={bulkCategorizeMutation.isPending}
+              onClick={() => bulkCategorizeMutation.mutate(Array.from(selectedIds))}
+            >
+              {t('recurring.applyToSelected')}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-8 text-muted-foreground"
+              onClick={() => setSelectedIds(new Set())}
+            >
+              {t('recurring.clearSelection')}
+            </Button>
+          </div>
+        )}
         {recurringList && recurringList.length > 0 ? (
           <table className="w-full">
             <thead>
               <tr className="border-b border-border">
-                <th className={`${TH} pl-4 sm:pl-5 text-left`}>{t('recurring.description')}</th>
+                {canWrite && (
+                  <th className={`${TH} pl-4 sm:pl-5 w-8`}>
+                    <input
+                      type="checkbox"
+                      className="h-4 w-4 rounded border-border"
+                      checked={selectedIds.size > 0 && selectedIds.size === recurringList.length}
+                      onChange={(e) =>
+                        setSelectedIds(e.target.checked ? new Set(recurringList.map((r) => r.id)) : new Set())
+                      }
+                      aria-label={t('recurring.selectAll')}
+                    />
+                  </th>
+                )}
+                <th className={`${TH} text-left ${canWrite ? '' : 'pl-4 sm:pl-5'}`}>{t('recurring.description')}</th>
                 <th className={`${TH} text-left w-36`}>{t('recurring.amount')}</th>
                 <th className={`${TH} text-left w-28 hidden md:table-cell`}>{t('recurring.frequency')}</th>
                 <th className={`${TH} text-left w-32 hidden md:table-cell`}>{t('recurring.nextOccurrence')}</th>
@@ -226,7 +292,25 @@ function RecurringTab() {
             <tbody>
               {recurringList.map((rt) => (
                 <tr key={rt.id} className="border-b border-border last:border-0 hover:bg-muted transition-colors">
-                  <td className="py-3 pl-4 sm:pl-5 text-sm font-medium text-foreground">
+                  {canWrite && (
+                    <td className="py-3 pl-4 sm:pl-5">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 rounded border-border"
+                        checked={selectedIds.has(rt.id)}
+                        onChange={(e) =>
+                          setSelectedIds((prev) => {
+                            const next = new Set(prev)
+                            if (e.target.checked) next.add(rt.id)
+                            else next.delete(rt.id)
+                            return next
+                          })
+                        }
+                        aria-label={t('recurring.selectRow', { description: rt.description })}
+                      />
+                    </td>
+                  )}
+                  <td className={`py-3 text-sm font-medium text-foreground ${canWrite ? '' : 'pl-4 sm:pl-5'}`}>
                     {rt.description}
                     <PriceChangeBadge recurring={rt} />
                   </td>

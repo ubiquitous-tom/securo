@@ -1115,6 +1115,12 @@
     "autoGenerateHelp": "Créer une transaction à chaque échéance de cette facture. Désactivez pour attendre le prélèvement réel (ex. via la synchronisation bancaire) et l'afficher uniquement comme à venir jusque-là.",
     "fxEstimate": "Estimation basée sur le dernier taux de change ({{rate}}). Le montant final peut varier.",
     "confirmDeleteDescription": "La définition récurrente « {{description}} » sera définitivement supprimée. Les transactions existantes resteront, mais perdront leur lien récurrent. Cette action est irréversible.",
+    "selectedCount": "{{count}} sélectionné(s)",
+    "selectAll": "Tout sélectionner",
+    "selectRow": "Sélectionner {{description}}",
+    "applyToSelected": "Appliquer à la sélection",
+    "clearSelection": "Effacer la sélection",
+    "bulkCategorized": "{{count}} factures catégorisées",
     "subscriptions": {
       "title": "Detected subscriptions",
       "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",

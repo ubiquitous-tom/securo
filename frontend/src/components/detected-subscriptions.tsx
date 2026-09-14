@@ -51,6 +51,11 @@ export function DetectedSubscriptions() {
     queryFn: categoryGroupsApi.list,
   })
   const [categoryByCandidate, setCategoryByCandidate] = useState<Record<string, string>>({})
+  // Several candidates are often the same real-world category (three Amazon
+  // seller tools, three streaming services) — check them once and fill in
+  // one category for all of them, instead of picking it per row.
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  const [bulkCategoryId, setBulkCategoryId] = useState('')
 
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['subscription-candidates'] })
@@ -92,13 +97,67 @@ export function DetectedSubscriptions() {
           {t('recurring.subscriptions.subtitle')}
         </p>
       </div>
+      {selectedIds.size > 0 && (
+        <div className="px-4 sm:px-5 py-2.5 border-b border-border bg-muted/40 flex flex-wrap items-center gap-2">
+          <span className="text-xs font-medium text-muted-foreground">
+            {t('recurring.selectedCount', { count: selectedIds.size })}
+          </span>
+          <CategorySelect
+            value={bulkCategoryId}
+            onChange={setBulkCategoryId}
+            categories={categoryList}
+            groups={categoryGroupList}
+            allowNone
+            className="h-8 max-w-56"
+            placeholder={t('transactions.selectCategory')}
+          />
+          <Button
+            size="sm"
+            className="h-8"
+            onClick={() => {
+              setCategoryByCandidate((prev) => {
+                const next = { ...prev }
+                for (const id of selectedIds) next[id] = bulkCategoryId
+                return next
+              })
+              setSelectedIds(new Set())
+              setBulkCategoryId('')
+            }}
+          >
+            {t('recurring.applyToSelected')}
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-8 text-muted-foreground"
+            onClick={() => setSelectedIds(new Set())}
+          >
+            {t('recurring.clearSelection')}
+          </Button>
+        </div>
+      )}
       <ul>
         {candidates.map((candidate) => (
           <li
             key={candidate.id}
             className="px-4 sm:px-5 py-3 border-b border-border last:border-0 flex flex-col gap-2"
           >
-            <div className="min-w-0">
+            <div className="min-w-0 flex items-start gap-2">
+              <input
+                type="checkbox"
+                className="h-4 w-4 mt-0.5 rounded border-border shrink-0"
+                checked={selectedIds.has(candidate.id)}
+                onChange={(e) =>
+                  setSelectedIds((prev) => {
+                    const next = new Set(prev)
+                    if (e.target.checked) next.add(candidate.id)
+                    else next.delete(candidate.id)
+                    return next
+                  })
+                }
+                aria-label={t('recurring.selectRow', { description: candidate.display_name })}
+              />
+              <div className="min-w-0 flex-1">
               <p
                 className="truncate text-sm font-medium text-foreground"
                 title={candidate.display_name}
@@ -142,6 +201,7 @@ export function DetectedSubscriptions() {
                 {' · '}
                 {t(`recurring.${candidate.cadence}`)}
               </p>
+              </div>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <CategorySelect

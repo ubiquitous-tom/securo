@@ -1114,6 +1114,12 @@
     "autoGenerateHelp": "हर बार यह बिल देय होने पर एक लेन-देन बनाएँ। असल शुल्क का इंतज़ार करने के लिए इसे बंद करें (जैसे, बैंक सिंक से) और तब तक इसे केवल आने वाले के रूप में दिखाएँ।",
     "fxEstimate": "नवीनतम विनिमय दर ({{rate}}) के आधार पर अनुमान। अंतिम राशि बदल सकती है।",
     "confirmDeleteDescription": "आवर्ती परिभाषा \"{{description}}\" स्थायी रूप से हट जाएगी। मौजूदा लेन-देन बने रहेंगे लेकिन उनका आवर्ती लिंक खो जाएगा। यह कार्रवाई पूर्ववत नहीं की जा सकती।",
+    "selectedCount": "{{count}} चयनित",
+    "selectAll": "सभी चुनें",
+    "selectRow": "{{description}} चुनें",
+    "applyToSelected": "चयनित पर लागू करें",
+    "clearSelection": "चयन साफ़ करें",
+    "bulkCategorized": "{{count}} बिल वर्गीकृत किए गए",
     "subscriptions": {
       "title": "Detected subscriptions",
       "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",

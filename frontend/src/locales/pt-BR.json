@@ -1115,6 +1115,12 @@
     "autoGenerateHelp": "Cria uma transação sempre que esta conta vence. Desative para aguardar o lançamento real (por exemplo, da sincronização bancária) e mostrá-la apenas como prevista até lá.",
     "fxEstimate": "Estimativa baseada na última taxa de câmbio ({{rate}}). O valor final pode mudar.",
     "confirmDeleteDescription": "A definição recorrente \"{{description}}\" será excluída permanentemente. As transações existentes permanecerão, mas perderão o vínculo recorrente. Esta ação não pode ser desfeita.",
+    "selectedCount": "{{count}} selecionados",
+    "selectAll": "Selecionar todos",
+    "selectRow": "Selecionar {{description}}",
+    "applyToSelected": "Aplicar aos selecionados",
+    "clearSelection": "Limpar seleção",
+    "bulkCategorized": "{{count}} contas categorizadas",
     "subscriptions": {
       "title": "Detected subscriptions",
       "subtitle": "Charges that look like they repeat. Nothing is added until you say so.",
