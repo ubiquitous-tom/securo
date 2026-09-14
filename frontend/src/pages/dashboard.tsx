@@ -1363,13 +1363,18 @@ export default function DashboardPage() {
                   ))}
                 </div>
               ) : (
-              <Table>
+              // table-fixed + explicit widths on every column but Description:
+              // without it the table uses auto layout and grows Description to
+              // fit its longest row (an 80-character bank descriptor), which
+              // pushes Amount past the visible width. `truncate` on the text
+              // below was already there — it just had no width to bite against.
+              <Table className="table-fixed">
                 <TableHeader>
                   <TableRow className="border-b border-border hover:bg-transparent">
-                    <TableHead className="pl-5 text-xs font-medium text-muted-foreground hidden sm:table-cell">{t('transactions.date')}</TableHead>
+                    <TableHead className="pl-5 w-28 text-xs font-medium text-muted-foreground hidden sm:table-cell">{t('transactions.date')}</TableHead>
                     <TableHead className="text-xs font-medium text-muted-foreground">{t('transactions.description')}</TableHead>
-                    <TableHead className="text-xs font-medium text-muted-foreground hidden sm:table-cell">{t('transactions.account')}</TableHead>
-                    <TableHead className="pr-5 text-right text-xs font-medium text-muted-foreground">{t('transactions.amount')}</TableHead>
+                    <TableHead className="w-48 text-xs font-medium text-muted-foreground hidden sm:table-cell">{t('transactions.account')}</TableHead>
+                    <TableHead className="w-32 pr-5 text-right text-xs font-medium text-muted-foreground">{t('transactions.amount')}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -1398,12 +1403,12 @@ export default function DashboardPage() {
                       <TableCell className="py-2.5 pl-5 text-sm text-muted-foreground tabular-nums whitespace-nowrap hidden sm:table-cell">
                         {formatDate(row.date, dateLocale)}
                       </TableCell>
-                      <TableCell className="py-2.5 pl-5 sm:pl-0">
-                        <div className="flex items-center gap-3">
+                      <TableCell className="py-2.5 pl-5 sm:pl-0 overflow-hidden">
+                        <div className="flex items-center gap-3 min-w-0">
                           <CategoryIcon icon={row.categoryIcon} color={row.categoryColor} size="lg" />
                           <div className="min-w-0">
                             <div className="flex items-center gap-2">
-                              <p className="text-sm font-semibold text-foreground truncate">{row.description}</p>
+                              <p className="min-w-0 text-sm font-semibold text-foreground truncate">{row.description}</p>
                               {row.groupId && (
                                 <span className="inline-flex items-center px-1.5 py-0.5 rounded text-[10px] font-semibold bg-violet-100 text-violet-700 dark:bg-violet-950/40 dark:text-violet-300 shrink-0 uppercase tracking-wide">
                                   {row.isShared && row.parentOwnerName
