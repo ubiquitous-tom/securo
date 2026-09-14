@@ -5,13 +5,15 @@
  * permanent "no subscriptions detected" panel is a thing to scroll past
  * forever, and the scan button lives on the Recurring page header instead.
  */
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { toast } from 'sonner'
 
 import { Button } from '@/components/ui/button'
+import { CategorySelect } from '@/components/category-select'
 import { getAccountName } from '@/lib/account-utils'
-import { accounts as accountsApi, subscriptions } from '@/lib/api'
+import { accounts as accountsApi, categories as categoriesApi, categoryGroups as categoryGroupsApi, subscriptions } from '@/lib/api'
 import { formatCurrency } from '@/lib/format'
 import type { Account, SubscriptionCandidate } from '@/types'
 
@@ -36,14 +38,28 @@ export function DetectedSubscriptions() {
   })
   const accountNames = new Map(accounts.map((a) => [a.id, getAccountName(a)]))
 
+  // A bill confirmed with no category is invisible to every screen that
+  // groups by category — including its own projected occurrences on the
+  // dashboard, which is what sent us here. Picking one is now part of
+  // answering the proposal, not a separate edit afterwards.
+  const { data: categoryList = [] } = useQuery({
+    queryKey: ['categories'],
+    queryFn: categoriesApi.list,
+  })
+  const { data: categoryGroupList = [] } = useQuery({
+    queryKey: ['category-groups'],
+    queryFn: categoryGroupsApi.list,
+  })
+  const [categoryByCandidate, setCategoryByCandidate] = useState<Record<string, string>>({})
+
   const invalidate = () => {
     void queryClient.invalidateQueries({ queryKey: ['subscription-candidates'] })
     void queryClient.invalidateQueries({ queryKey: ['recurring'] })
   }
 
   const confirm = useMutation({
-    mutationFn: ({ id, mode }: { id: string; mode: 'bill' | 'watch'; name: string }) =>
-      subscriptions.confirm(id, { mode }),
+    mutationFn: ({ id, mode, category_id }: { id: string; mode: 'bill' | 'watch'; category_id: string | null; name: string }) =>
+      subscriptions.confirm(id, { mode, category_id }),
     onSuccess: (_data, { name }) => {
       invalidate()
       toast.success(t('recurring.subscriptions.confirmed', { name }))
@@ -80,12 +96,9 @@ export function DetectedSubscriptions() {
         {candidates.map((candidate) => (
           <li
             key={candidate.id}
-            className="px-4 sm:px-5 py-3 border-b border-border last:border-0 flex items-center justify-between gap-3"
+            className="px-4 sm:px-5 py-3 border-b border-border last:border-0 flex flex-col gap-2"
           >
-            {/* flex-1 + min-w-0 is what makes `truncate` bite: without a
-                flex basis the column sizes to its content and a bank's
-                80-character ACH memo shoves the buttons off the row. */}
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <p
                 className="truncate text-sm font-medium text-foreground"
                 title={candidate.display_name}
@@ -130,48 +143,63 @@ export function DetectedSubscriptions() {
                 {t(`recurring.${candidate.cadence}`)}
               </p>
             </div>
-            <div className="flex shrink-0 gap-2">
-              <Button
-                size="sm"
-                className="h-8"
-                disabled={pending}
-                onClick={() =>
-                  confirm.mutate({
-                    id: candidate.id,
-                    mode: 'bill',
-                    name: candidate.display_name,
-                  })
+            <div className="flex flex-wrap items-center gap-2">
+              <CategorySelect
+                value={categoryByCandidate[candidate.id] ?? ''}
+                onChange={(value) =>
+                  setCategoryByCandidate((prev) => ({ ...prev, [candidate.id]: value }))
                 }
-              >
-                {t('recurring.subscriptions.trackAsBill')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-8"
-                disabled={pending}
-                title={t('recurring.subscriptions.watchOnlyHint')}
-                onClick={() =>
-                  confirm.mutate({
-                    id: candidate.id,
-                    mode: 'watch',
-                    name: candidate.display_name,
-                  })
-                }
-              >
-                {t('recurring.subscriptions.watchOnly')}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                className="h-8 text-muted-foreground"
-                disabled={pending}
-                onClick={() =>
-                  decline.mutate({ id: candidate.id, name: candidate.display_name })
-                }
-              >
-                {t('recurring.subscriptions.notRecurring')}
-              </Button>
+                categories={categoryList}
+                groups={categoryGroupList}
+                allowNone
+                className="h-8 max-w-56"
+                placeholder={t('transactions.selectCategory')}
+              />
+              <div className="flex shrink-0 gap-2 ml-auto">
+                <Button
+                  size="sm"
+                  className="h-8"
+                  disabled={pending}
+                  onClick={() =>
+                    confirm.mutate({
+                      id: candidate.id,
+                      mode: 'bill',
+                      category_id: categoryByCandidate[candidate.id] || null,
+                      name: candidate.display_name,
+                    })
+                  }
+                >
+                  {t('recurring.subscriptions.trackAsBill')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="h-8"
+                  disabled={pending}
+                  title={t('recurring.subscriptions.watchOnlyHint')}
+                  onClick={() =>
+                    confirm.mutate({
+                      id: candidate.id,
+                      mode: 'watch',
+                      category_id: categoryByCandidate[candidate.id] || null,
+                      name: candidate.display_name,
+                    })
+                  }
+                >
+                  {t('recurring.subscriptions.watchOnly')}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="h-8 text-muted-foreground"
+                  disabled={pending}
+                  onClick={() =>
+                    decline.mutate({ id: candidate.id, name: candidate.display_name })
+                  }
+                >
+                  {t('recurring.subscriptions.notRecurring')}
+                </Button>
+              </div>
             </div>
           </li>
         ))}

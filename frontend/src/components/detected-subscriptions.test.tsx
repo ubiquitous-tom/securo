@@ -3,10 +3,12 @@ import { screen, waitFor } from '@testing-library/react'
 
 import { renderWithProviders, t } from '@/test/utils'
 import { DetectedSubscriptions } from './detected-subscriptions'
-import { accounts, subscriptions } from '@/lib/api'
+import { accounts, categories, subscriptions } from '@/lib/api'
 
 vi.mock('@/lib/api', () => ({
   accounts: { list: vi.fn(async () => []) },
+  categories: { list: vi.fn(async () => []) },
+  categoryGroups: { list: vi.fn(async () => []) },
   subscriptions: {
     candidates: vi.fn(),
     detect: vi.fn(),
@@ -82,14 +84,14 @@ describe('DetectedSubscriptions', () => {
     expect(screen.getByText(/FDRXX/)).toBeInTheDocument()
   })
 
-  it('confirms as a bill', async () => {
+  it('confirms as a bill with no category picked', async () => {
     vi.mocked(subscriptions.candidates).mockResolvedValue([candidate])
     vi.mocked(subscriptions.confirm).mockResolvedValue({} as never)
     const { user } = renderWithProviders(<DetectedSubscriptions />)
 
     await user.click(await screen.findByRole('button', { name: t('recurring.subscriptions.trackAsBill') }))
 
-    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'bill' })
+    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'bill', category_id: null })
   })
 
   it('confirms as watch-only', async () => {
@@ -99,7 +101,22 @@ describe('DetectedSubscriptions', () => {
 
     await user.click(await screen.findByRole('button', { name: t('recurring.subscriptions.watchOnly') }))
 
-    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'watch' })
+    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'watch', category_id: null })
+  })
+
+  it('confirms as a bill with the category picked for it', async () => {
+    vi.mocked(subscriptions.candidates).mockResolvedValue([candidate])
+    vi.mocked(subscriptions.confirm).mockResolvedValue({} as never)
+    vi.mocked(categories.list).mockResolvedValue([
+      { id: 'cat1', name: 'Software & Services', group_id: null } as never,
+    ])
+    const { user } = renderWithProviders(<DetectedSubscriptions />)
+
+    await user.click(await screen.findByRole('button', { name: /no category/i }))
+    await user.click(await screen.findByText('Software & Services'))
+    await user.click(screen.getByRole('button', { name: t('recurring.subscriptions.trackAsBill') }))
+
+    expect(subscriptions.confirm).toHaveBeenCalledWith('c1', { mode: 'bill', category_id: 'cat1' })
   })
 
   it('declines', async () => {
