@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.asset import Asset
+from app.models.asset_group import AssetGroup
 from app.models.asset_value import AssetValue
 from app.models.fx_rate import FxRate
 from app.models.user import User
@@ -402,6 +403,58 @@ async def test_total_asset_value_excludes_sold(session: AsyncSession, test_user:
 
     totals, _ = await asset_service.get_asset_values_at(session, test_workspace.id, by_workspace=True)
     assert isinstance(totals, dict)
+
+
+@pytest.mark.asyncio
+async def test_net_worth_skips_holdings_already_in_account_balance(
+    session: AsyncSession, test_user: User, test_workspace, test_connection, test_account
+):
+    """A SimpleFIN holding filed under its account's wallet is already in that
+    account's balance; a manual asset is not."""
+    test_connection.workspace_id = test_workspace.id
+    test_account.workspace_id = test_workspace.id
+    wallet = AssetGroup(
+        user_id=test_user.id,
+        workspace_id=test_workspace.id,
+        name="401(k)",
+        source="simplefin",
+        connection_id=test_connection.id,
+        external_id=f"{test_connection.external_id}::{test_account.external_id}",
+    )
+    session.add(wallet)
+    await session.flush()
+    for name, group_id, connection_id, amount in (
+        ("Money Market Fund", wallet.id, test_connection.id, "1500.00"),
+        ("Car", None, None, "20000.00"),
+    ):
+        asset = Asset(
+            user_id=test_user.id,
+            workspace_id=test_workspace.id,
+            group_id=group_id,
+            connection_id=connection_id,
+            name=name,
+            type="investment",
+            currency="BRL",
+            valuation_method="manual",
+        )
+        session.add(asset)
+        await session.flush()
+        session.add(AssetValue(asset_id=asset.id, amount=Decimal(amount), date=date.today(), source="manual"))
+    await session.commit()
+
+    everything, _ = await asset_service.get_asset_values_at(session, test_workspace.id, by_workspace=True)
+    net_worth, _ = await asset_service.get_asset_values_at(
+        session, test_workspace.id, by_workspace=True, for_net_worth=True
+    )
+    assert everything == {"BRL": 21500.0}
+    assert net_worth == {"BRL": 20000.0}
+
+    test_account.is_closed = True
+    await session.commit()
+    net_worth, _ = await asset_service.get_asset_values_at(
+        session, test_workspace.id, by_workspace=True, for_net_worth=True
+    )
+    assert net_worth == {"BRL": 21500.0}
 
 
 @pytest.mark.asyncio

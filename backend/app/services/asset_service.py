@@ -5,12 +5,15 @@ from decimal import Decimal
 from typing import Any, Optional, cast
 
 from fastapi import HTTPException, status
-from sqlalchemy import select, func, desc
+from sqlalchemy import select, func, desc, exists
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today
+from app.models.account import Account
 from app.models.asset import Asset
+from app.models.asset_group import AssetGroup
+from app.models.bank_connection import BankConnection
 from app.models.asset_transaction import AssetTransaction
 from app.models.asset_value import AssetValue
 from app.models.user import User
@@ -970,6 +973,23 @@ async def get_portfolio_trend(
     return {"assets": asset_meta, "trend": trend, "total": round(total, 2)}
 
 
+def held_in_open_account():
+    """A synced holding whose owning account is open and synced too.
+
+    SimpleFIN reports an investment account's balance *and* the holdings it
+    is made of (issue #345), filed under a "{connection}::{account}" wallet.
+    The account balance already counts that money, so net worth totals must
+    skip these holdings or they count it twice. Wallet views keep them.
+    """
+    return exists().where(
+        AssetGroup.id == Asset.group_id,
+        Account.connection_id == Asset.connection_id,
+        Account.is_closed == False,
+        BankConnection.id == Account.connection_id,
+        AssetGroup.external_id == BankConnection.external_id + "::" + Account.external_id,
+    )
+
+
 async def get_asset_values_at(
     session: AsyncSession,
     scope_id: uuid.UUID,
@@ -978,6 +998,7 @@ async def get_asset_values_at(
     *,
     by_workspace: bool = False,
     group_ids: Optional[list[uuid.UUID]] = None,
+    for_net_worth: bool = False,
 ) -> tuple[dict[str, float], float]:
     """Return (per_currency_totals, primary_total) for all active assets.
 
@@ -990,6 +1011,7 @@ async def get_asset_values_at(
     - as_of_date set: uses the latest AssetValue on or before that date,
       falling back to purchase_price only if the asset existed by that date.
     - primary_currency=None: primary_total is 0.0.
+    - for_net_worth=True: skips holdings already in an account balance.
     """
     scope_filter = (
         Asset.workspace_id == scope_id if by_workspace else Asset.user_id == scope_id
@@ -1005,6 +1027,8 @@ async def get_asset_values_at(
     )
     if group_ids:
         stmt = stmt.where(Asset.group_id.in_(group_ids))
+    if for_net_worth:
+        stmt = stmt.where(~held_in_open_account())
     result = await session.execute(stmt)
     assets = list(result.scalars().all())
 

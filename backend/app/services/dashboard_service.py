@@ -463,6 +463,7 @@ async def get_summary(
         session, workspace_id, as_of_date=cutoff, primary_currency=primary_currency,
         by_workspace=True,
         group_ids=(asset_group_ids or []) if filtered else None,
+        for_net_worth=True,
     )
 
     # Add asset values to total balance

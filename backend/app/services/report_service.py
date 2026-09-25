@@ -23,6 +23,7 @@ from app.services._query_filters import (
 )
 from app.services.admin_service import get_credit_card_accounting_mode
 from app.services.account_service import get_account_name
+from app.services.asset_service import held_in_open_account
 from app.services.fx_rate_service import convert
 from app.schemas.report import (
     CategoryTrendItem,
@@ -186,6 +187,7 @@ async def _net_worth_at(
         Asset.workspace_id == workspace_id,
         Asset.is_archived == False,
         Asset.sell_date.is_(None),
+        ~held_in_open_account(),
     )
     if filtered:
         asset_stmt = asset_stmt.where(Asset.group_id.in_(asset_group_ids or []))
