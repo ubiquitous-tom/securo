@@ -1,4 +1,5 @@
 from celery import Celery
+from celery.schedules import crontab
 
 from app.core.config import get_settings
 
@@ -14,8 +15,11 @@ celery_app.conf.update(
     task_serializer="json",
     accept_content=["json"],
     result_serializer="json",
-    timezone="UTC",
-    enable_utc=True,
+    # America/Los_Angeles rather than UTC so the crontab job below stays at
+    # 6am through DST changes. Every other job here uses a plain-seconds
+    # interval, which this setting doesn't affect.
+    timezone="America/Los_Angeles",
+    enable_utc=False,
 )
 
 celery_app.conf.beat_schedule = {
@@ -47,6 +51,10 @@ celery_app.conf.beat_schedule = {
         # more often does not get them answered sooner.
         "schedule": 60 * 60 * 24 * 7,
     },
+    "daily-transaction-review": {
+        "task": "app.tasks.agent_review_tasks.daily_transaction_review",
+        "schedule": crontab(hour=6, minute=0),
+    },
     "sync-fx-rates-daily": {
         "task": "app.tasks.fx_rate_tasks.sync_fx_rates",
         "schedule": 60 * 60 * 12,  # twice daily (~60 API calls/month)
@@ -68,6 +76,7 @@ celery_app.conf.include = [
     "app.tasks.recurring_tasks",
     "app.tasks.asset_tasks",
     "app.tasks.fx_rate_tasks",
+    "app.tasks.agent_review_tasks",
     # Optional agents module — registering the import is harmless when
     # AGENTS_ENABLED=false (the task just won't be dispatched).
     "app.agents.tasks.ingest",
