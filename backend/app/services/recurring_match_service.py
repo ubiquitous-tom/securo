@@ -444,6 +444,18 @@ async def apply_price_change(
     return True
 
 
+def apply_bill_category(
+    transaction: Transaction, recurring: Optional[RecurringTransaction]
+) -> None:
+    """A charge that pays a categorized bill takes the bill's category.
+
+    Runs after rules, so the bill wins: it is the more specific answer to
+    "what is this charge", given by the person for exactly this series.
+    """
+    if recurring is not None and recurring.category_id is not None:
+        transaction.category_id = recurring.category_id
+
+
 def advance_past(recurring: RecurringTransaction, fulfilled_date: date) -> None:
     """Advance a bill's next_occurrence past the occurrence a charge fulfilled.
 

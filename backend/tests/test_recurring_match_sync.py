@@ -242,7 +242,8 @@ async def test_sync_normalizes_before_active_recurring_match(
     assert txs[0].description == "Amazon Prime"
     assert txs[0].original_description == raw_description
     assert txs[0].description_is_rule_managed is True
-    assert txs[0].category_id == test_categories[0].id
+    # The bill's category beats the provider's "Eating out" guess.
+    assert txs[0].category_id == test_categories[1].id
     assert txs[0].notes == "#subscription"
     refreshed = await session.get(RecurringTransaction, bill.id)
     assert refreshed.next_occurrence == date(2025, 2, 10)

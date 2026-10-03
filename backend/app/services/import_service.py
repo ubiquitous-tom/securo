@@ -974,6 +974,8 @@ async def import_transactions(
         )
         if incoming.category_id is None and not txn_data.force_uncategorized:
             incoming.category_id = csv_category_id
+        if not txn_data.force_uncategorized:
+            recurring_match_service.apply_bill_category(incoming, recurring_link)
 
         if not txn_data.fx_rate:
             await stamp_primary_amount(session, user_id, incoming)

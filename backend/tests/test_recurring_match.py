@@ -415,6 +415,55 @@ async def test_generate_pending_links_existing_real_tx(session, test_user, test_
 
 
 @pytest.mark.asyncio
+async def test_linked_charge_takes_the_bills_category(
+    session, test_user, test_workspace, account, test_categories
+):
+    food, transport, _ = test_categories
+    bill = await _make_bill(session, test_workspace, test_user, account, category_id=food.id)
+    real = await _add_tx(
+        session, test_user, test_workspace, account,
+        date=date(2025, 1, 11), source="sync", external_id="bank-1",
+    )
+    real.category_id = transport.id
+    await session.commit()
+
+    await generate_pending(session, test_user.id, up_to=date(2025, 1, 20))
+
+    await session.refresh(real)
+    assert real.recurring_transaction_id == bill.id
+    assert real.category_id == food.id
+
+
+@pytest.mark.asyncio
+async def test_changing_a_bills_category_moves_its_linked_charges(
+    session, test_user, test_workspace, account, test_categories
+):
+    from app.schemas.recurring_transaction import RecurringTransactionUpdate
+    from app.services.recurring_transaction_service import update_recurring_transaction
+
+    food, transport, _ = test_categories
+    bill = await _make_bill(session, test_workspace, test_user, account, category_id=food.id)
+    linked = await _add_tx(
+        session, test_user, test_workspace, account, date=date(2025, 1, 10),
+        external_id="a", recurring_transaction_id=bill.id,
+    )
+    unlinked = await _add_tx(
+        session, test_user, test_workspace, account, date=date(2025, 1, 12), external_id="b",
+    )
+    unlinked.category_id = food.id
+    await session.commit()
+
+    await update_recurring_transaction(
+        session, bill.id, test_workspace.id, RecurringTransactionUpdate(category_id=transport.id)
+    )
+
+    await session.refresh(linked)
+    await session.refresh(unlinked)
+    assert linked.category_id == transport.id
+    assert unlinked.category_id == food.id
+
+
+@pytest.mark.asyncio
 async def test_generate_pending_matches_real_transaction_on_effective_date(
     session, test_user, test_workspace, account
 ):

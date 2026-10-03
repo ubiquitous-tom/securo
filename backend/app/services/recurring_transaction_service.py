@@ -3,7 +3,7 @@ import uuid
 from datetime import date, timedelta
 from typing import Optional
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.app_clock import app_today, get_workspace_timezone, today_in
@@ -127,9 +127,20 @@ async def update_recurring_transaction(
         for key in _SCHEDULE_FIELDS
     )
     previous_next_occurrence = recurring.next_occurrence
+    category_changed = (
+        update_data.get("category_id") is not None
+        and update_data["category_id"] != recurring.category_id
+    )
 
     for key, value in update_data.items():
         setattr(recurring, key, value)
+
+    if category_changed:
+        await session.execute(
+            update(Transaction)
+            .where(Transaction.recurring_transaction_id == recurring.id)
+            .values(category_id=recurring.category_id)
+        )
 
     if schedule_changed:
         recurring.next_occurrence = _first_occurrence_on_or_after(
@@ -349,6 +360,7 @@ async def generate_pending(
             )
             if existing_real is not None:
                 existing_real.recurring_transaction_id = recurring.id
+                recurring_match_service.apply_bill_category(existing_real, recurring)
             else:
                 account = await session.get(Account, recurring.account_id)
                 # Only occurrences that already came due reach this point, so

@@ -2359,6 +2359,7 @@ async def sync_connection(
                 await apply_rules_to_transaction(session, user_id, transaction)
                 if transaction.category_id is None:
                     transaction.category_id = category_id
+                recurring_match_service.apply_bill_category(transaction, recurring_link)
 
                 # Prefer bank-provided conversion for international transactions
                 acct_currency = acc_data.currency or user_currency

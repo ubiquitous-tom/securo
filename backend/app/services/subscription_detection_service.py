@@ -192,7 +192,10 @@ async def confirm(
         await session.execute(
             update(Transaction)
             .where(Transaction.id.in_(member_ids))
-            .values(recurring_transaction_id=recurring.id)
+            .values(
+                recurring_transaction_id=recurring.id,
+                **({"category_id": category_id} if category_id else {}),
+            )
         )
 
     candidate.status = "confirmed"
