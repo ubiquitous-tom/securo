@@ -36,7 +36,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Optional
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.reconciliation import ReconciliationEvent
@@ -265,21 +265,53 @@ async def find_bill_for_incoming(
         occurrence = adjust_weekend_date(
             recurring.next_occurrence, recurring.weekend_adjustment
         )
-        decision = evaluate(
-            charge,
-            [_as_occurrence(recurring, occurrence)],
-            reconciliation_rule_service.narrow_for_frequency(
-                composed, recurring.frequency
-            ),
+        policy = reconciliation_rule_service.narrow_for_frequency(
+            composed, recurring.frequency
         )
-        if decision.port == "linked" and decision.score > best_score:
-            best_score = decision.score
-            best = recurring
+        expected = _as_occurrence(recurring, occurrence)
+        # A renamed bill ("HELIUM 10 Monthly subscription") shares no words
+        # with the bank's descriptor, so also score the normalized charge
+        # against the bill's name and against what the bank printed before.
+        normalized = replace(charge, description=merchant_key(description))
+        attempts = [(charge, expected)] + [
+            (normalized, replace(expected, description=name))
+            for name in await _known_names(session, recurring)
+        ]
+        for movement, expectation in attempts:
+            decision = evaluate(movement, [expectation], policy)
+            if decision.port == "linked" and decision.score > best_score:
+                best_score = decision.score
+                best = recurring
     if best is None:
         return await _find_subscription_allowing_price_change(
             session, user_id, account_id, amount, currency, tx_type, tx_date, description
         )
     return best
+
+
+#: How many recent linked charges lend their wording to matching. Several,
+#: not one: some merchants alternate descriptors month to month (Disney+).
+_KNOWN_NAME_CHARGES = 6
+
+
+async def _known_names(
+    session: AsyncSession, recurring: RecurringTransaction
+) -> list[str]:
+    """Normalized names a charge for this bill may arrive under: the bill's
+    own, plus the bank's wording on its recent real charges."""
+    descriptors = (
+        await session.execute(
+            select(func.coalesce(Transaction.original_description, Transaction.description))
+            .where(
+                Transaction.recurring_transaction_id == recurring.id,
+                Transaction.source.in_(_REAL_SOURCES),
+            )
+            .order_by(Transaction.date.desc())
+            .limit(_KNOWN_NAME_CHARGES)
+        )
+    ).scalars()
+    keys = (merchant_key(name) for name in (recurring.description, *descriptors))
+    return [key for key in dict.fromkeys(keys) if key]
 
 
 async def _find_subscription_allowing_price_change(
@@ -348,22 +380,15 @@ async def _find_subscription_allowing_price_change(
         occurrence = adjust_weekend_date(
             recurring.next_occurrence, recurring.weekend_adjustment
         )
-        decision = evaluate(
-            charge,
-            [
-                replace(
-                    _as_occurrence(recurring, occurrence),
-                    amount=amount,
-                    description=merchant_key(recurring.description),
-                )
-            ],
-            reconciliation_rule_service.narrow_for_frequency(
-                composed, recurring.frequency
-            ),
+        policy = reconciliation_rule_service.narrow_for_frequency(
+            composed, recurring.frequency
         )
-        if decision.port == "linked" and decision.score > best_score:
-            best_score = decision.score
-            best = recurring
+        expected = replace(_as_occurrence(recurring, occurrence), amount=amount)
+        for name in await _known_names(session, recurring):
+            decision = evaluate(charge, [replace(expected, description=name)], policy)
+            if decision.port == "linked" and decision.score > best_score:
+                best_score = decision.score
+                best = recurring
     return best
 
 

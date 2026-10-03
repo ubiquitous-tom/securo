@@ -38,6 +38,7 @@ def token_overlap(a: Optional[str], b: Optional[str]) -> float:
 _NOISE_PATTERNS = (
     re.compile(r"\b\d{3}[-\s]\d{3}[-\s]?\d{4}\b"),          # 866-579-7172
     re.compile(r"\b\d{1,2}[/-]\d{1,2}([/-]\d{2,4})?\b"),    # 03/14, 3-14-25
+    re.compile(r"\bauthorized on\b"),                       # Wells Fargo prefix
 )
 _TLD = re.compile(r"\.(com|net|org|co|io|br|uk)\b")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")

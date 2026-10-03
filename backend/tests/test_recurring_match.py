@@ -172,6 +172,69 @@ async def test_find_bill_rejects_low_similarity(session, test_user, test_workspa
 
 
 @pytest.mark.asyncio
+async def test_find_bill_matches_renamed_bill_via_last_linked_charge(
+    session, test_user, test_workspace, account
+):
+    bill = await _make_bill(
+        session, test_workspace, test_user, account,
+        description="YouTube Premium Monthly subscription", amount=Decimal("7.99"),
+    )
+    await _add_tx(
+        session, test_user, test_workspace, account, date=date(2024, 12, 28),
+        amount=Decimal("7.99"), recurring_transaction_id=bill.id,
+        description="RECURRING PAYMENT AUTHORIZED ON 12/28 GOOGLE *YouTubePre "
+        "g.co/helppay# CA S466239626308879 CARD 7879",
+    )
+    # The bank switched descriptor format, and nothing shares the bill's name.
+    match = await rms.find_bill_for_incoming(
+        session, test_user.id, account.id, Decimal("7.99"), "BRL", "debit",
+        date(2025, 1, 10), "PURCHASE GOOGLE *YouT g.co/helppay# CA CARD7879",
+    )
+    assert match is not None and match.id == bill.id
+
+
+@pytest.mark.asyncio
+async def test_find_bill_matches_descriptor_seen_before_the_last_charge(
+    session, test_user, test_workspace, account
+):
+    bill = await _make_bill(
+        session, test_workspace, test_user, account,
+        description="DISNEY+, HBO Max, and Hulu Monthly subscription",
+    )
+    for day, desc, ext in ((11, "DISNEY PLUS BURBANK CA", "a"), (12, "DISNEYPLUS 888-905-7888 CA", "b")):
+        await _add_tx(
+            session, test_user, test_workspace, account, date=date(2024, day, 15),
+            description=desc, external_id=ext, recurring_transaction_id=bill.id,
+        )
+    match = await rms.find_bill_for_incoming(
+        session, test_user.id, account.id, Decimal("39.90"), "BRL", "debit",
+        date(2025, 1, 10), "DISNEY PLUS BURBANK CA",
+    )
+    assert match is not None and match.id == bill.id
+
+
+@pytest.mark.asyncio
+async def test_price_drift_matches_renamed_subscription(
+    session, test_user, test_workspace, account
+):
+    bill = await _make_bill(
+        session, test_workspace, test_user, account,
+        description="KEEPA Monthly subscription", amount=Decimal("33.87"),
+        is_subscription=True,
+    )
+    await _add_tx(
+        session, test_user, test_workspace, account, date=date(2024, 12, 10),
+        amount=Decimal("33.87"), recurring_transaction_id=bill.id,
+        description="KEEPA PRICE TRACKER KEMNATH BA",
+    )
+    match = await rms.find_bill_for_incoming(
+        session, test_user.id, account.id, Decimal("33.09"), "BRL", "debit",
+        date(2025, 1, 10), "KEEPA PRICE TRACKER KEMNATH BA",
+    )
+    assert match is not None and match.id == bill.id
+
+
+@pytest.mark.asyncio
 async def test_find_bill_centers_existing_tolerance_on_effective_date(
     session, test_user, test_workspace, account
 ):
