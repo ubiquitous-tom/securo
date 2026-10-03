@@ -1347,6 +1347,28 @@ async def _find_existing_connected_account(
             candidate for candidate in candidates
             if candidate.institution_id == institution.id
         ]
+        if not matched_institution:
+            # Reconnecting a bank in SimpleFIN mints a new org id under the
+            # same name, so the old account's institution row no longer
+            # matches by id. Same name still means same bank.
+            same_name = {
+                inst.id
+                for inst in (
+                    await session.execute(
+                        select(Institution).where(
+                            Institution.id.in_(
+                                {c.institution_id for c in candidates if c.institution_id}
+                            )
+                        )
+                    )
+                ).scalars()
+                if _normalized_account_name(inst.name)
+                == _normalized_account_name(institution.name)
+            }
+            matched_institution = [
+                candidate for candidate in candidates
+                if candidate.institution_id in same_name
+            ]
         if matched_institution:
             candidates = matched_institution
         else:

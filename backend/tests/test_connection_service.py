@@ -1016,6 +1016,47 @@ async def test_simplefin_rekey_respects_institution_and_closed_account(
 
 
 @pytest.mark.asyncio
+async def test_simplefin_reconnect_with_new_org_id_keeps_the_account(
+    session: AsyncSession, test_user, test_workspace,
+):
+    conn = await _make_connection(session, test_user.id, "SimpleFIN")
+    conn.provider = "simplefin"
+    old_org = Institution(connection_id=conn.id, external_id="MX-old", name="Apple Card (Updated Monthly) ")
+    new_org = Institution(connection_id=conn.id, external_id="MX-new", name="Apple Card (Updated Monthly)")
+    other_bank = Institution(connection_id=conn.id, external_id="bank-b", name="Bank B")
+    session.add_all([old_org, new_org, other_bank])
+    await session.flush()
+    apple = Account(
+        user_id=test_user.id, workspace_id=test_workspace.id, connection_id=conn.id,
+        institution_id=old_org.id, external_id="ACT-old", name="Tom",
+        type="credit_card", balance=Decimal("10"), currency="USD",
+    )
+    namesake = Account(
+        user_id=test_user.id, workspace_id=test_workspace.id, connection_id=conn.id,
+        institution_id=other_bank.id, external_id="ACT-other", name="Tom",
+        type="checking", balance=Decimal("10"), currency="USD",
+    )
+    session.add_all([apple, namesake])
+    await session.flush()
+
+    matched = await _find_existing_connected_account(
+        session,
+        conn,
+        AccountData(
+            external_id="ACT-new", name="Tom", type="credit_card",
+            balance=Decimal("10"), currency="USD",
+            institution_external_id="MX-new", institution_name="Apple Card (Updated Monthly)",
+        ),
+        new_org,
+        {"ACT-new", "ACT-other"},
+    )
+
+    assert matched is apple
+    assert apple.external_id == "ACT-new"
+    assert namesake.external_id == "ACT-other"
+
+
+@pytest.mark.asyncio
 async def test_simplefin_rekey_reserves_ids_from_later_accounts(
     session: AsyncSession, test_user, test_workspace,
 ):
