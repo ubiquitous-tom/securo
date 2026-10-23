@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Optional
+from typing import Literal, Optional
 
 from sqlalchemy import delete, exists, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
@@ -117,9 +117,11 @@ async def _resolve_institution(
     Matched by the provider's stable org id when it sends one, so a bank
     renamed on the provider side updates its row in place instead of minting
     a new one (review on #654); name identity is the fallback for servers
-    that only send a name. Providers without per-account hints
-    (Pluggy/Enable — one institution per connection) return None, and
-    serialization falls back to the connection's own fields.
+    that only send a name. Most Pluggy/Enable connections are one
+    institution and never send this hint (returns None, serialization falls
+    back to the connection's own fields) — the exception is a Pluggy
+    connection spanning a banking group's brokerage arm (issue #723), which
+    the provider detects and hints the same way SimpleFIN already does.
     """
     name = _clean_institution_name(acc_data.institution_name)
     if not name:
@@ -1117,6 +1119,7 @@ async def handle_oauth_callback(
             connection_id=connection.id,
             external_id=acc_data.external_id,
             name=acc_data.name,
+            display_name=institution.name if institution else None,
             masked_number=acc_data.masked_number,
             type=acc_data.type,
             balance=acc_data.balance,
@@ -1308,6 +1311,7 @@ async def _find_existing_connected_account(
     acc_data: AccountData,
     institution: Optional[Institution],
     incoming_external_ids: set[str],
+    incoming_institution_external_ids: frozenset[str] = frozenset(),
 ) -> Optional[Account]:
     """Find an existing account for incoming provider account data.
 
@@ -1323,8 +1327,58 @@ async def _find_existing_connected_account(
         )
     )
     account = result.scalar_one_or_none()
-    if account or connection.provider != "simplefin":
+    if account is not None:
         return account
+
+    # The provider re-keyed this account. Enable Banking issues a `uid` scoped to
+    # one session, so reauthorising changes it while `stable_external_id` (the
+    # identification_hash) survives. Rebind the existing row, keeping its
+    # transactions, rules and name overrides, instead of inserting a duplicate.
+    # EB does not guarantee the hash is unique, so require exactly one unclaimed
+    # candidate: a row another incoming account already took in this run carries
+    # an external_id that is in the batch, and adopting it a second time would
+    # put both transaction feeds on one account.id.
+    if acc_data.stable_external_id:
+        stable_rows = (await session.execute(
+            select(Account).where(
+                Account.connection_id == connection.id,
+                Account.stable_external_id == acc_data.stable_external_id,
+            )
+        )).scalars().all()
+        stable_rows = [
+            row for row in stable_rows if row.external_id not in incoming_external_ids
+        ]
+        if len(stable_rows) > 1:
+            return None
+        if len(stable_rows) == 1:
+            stable_rows[0].external_id = acc_data.external_id
+            return stable_rows[0]
+
+    # Last resort for rows that predate `stable_external_id` (added by migration
+    # 097, and only ever backfilled by a *successful* sync, which a user whose
+    # bank was failing never had). The masked identifier is the closest thing to
+    # an account number we keep. Two guards, both fail-closed: a single candidate
+    # (a shared last-4 must never merge two accounts), and candidates limited to
+    # rows with no stable id: a row that is already identified is a different
+    # account, so adopting it would overwrite its identity and mix histories.
+    if connection.provider == "enable_banking" and acc_data.masked_number:
+        masked_rows = (await session.execute(
+            select(Account).where(
+                Account.connection_id == connection.id,
+                Account.masked_number == acc_data.masked_number,
+                Account.currency == acc_data.currency,
+                Account.stable_external_id.is_(None),
+            )
+        )).scalars().all()
+        masked_rows = [
+            row for row in masked_rows if row.external_id not in incoming_external_ids
+        ]
+        if len(masked_rows) == 1:
+            masked_rows[0].external_id = acc_data.external_id
+            return masked_rows[0]
+
+    if connection.provider != "simplefin":
+        return None
 
     normalized_name = _normalized_account_name(acc_data.name)
     if not normalized_name:
@@ -1347,27 +1401,34 @@ async def _find_existing_connected_account(
             candidate for candidate in candidates
             if candidate.institution_id == institution.id
         ]
-        if not matched_institution:
-            # Reconnecting a bank in SimpleFIN mints a new org id under the
-            # same name, so the old account's institution row no longer
-            # matches by id. Same name still means same bank.
-            same_name = {
+        if not matched_institution and candidates:
+            # Re-linking a bank in SimpleFIN Bridge can send it under a new
+            # conn_id, so _resolve_institution just minted a fresh row while
+            # the account still points at the old, same-named one.
+            #
+            # Only a conn_id this pull no longer carries can have been
+            # re-linked. A bank still listed under its own conn_id was not,
+            # so a same-named one arriving beside it is a second login at
+            # that bank (SimpleFIN has no account number to tell them apart,
+            # and two logins at one bank share its name). Adopting its
+            # account would point the user's existing row, display name and
+            # history at the other login's feed.
+            # Names are compared normalized: the bank's wording drifts (a
+            # trailing space on "Apple Card (Updated Monthly) ") across a reconnect.
+            same_name_ids = {
                 inst.id
-                for inst in (
-                    await session.execute(
-                        select(Institution).where(
-                            Institution.id.in_(
-                                {c.institution_id for c in candidates if c.institution_id}
-                            )
-                        )
+                for inst in (await session.execute(
+                    select(Institution).where(
+                        Institution.connection_id == connection.id,
+                        Institution.external_id.not_in(incoming_institution_external_ids),
                     )
-                ).scalars()
+                )).scalars()
                 if _normalized_account_name(inst.name)
                 == _normalized_account_name(institution.name)
             }
             matched_institution = [
                 candidate for candidate in candidates
-                if candidate.institution_id in same_name
+                if candidate.institution_id in same_name_ids
             ]
         if matched_institution:
             candidates = matched_institution
@@ -1600,7 +1661,8 @@ async def _find_synced_duplicate(
 async def _cleanup_phantom_duplicates(
     session: AsyncSession,
     connection_id: uuid.UUID,
-) -> int:
+    live_external_ids: Optional[dict[uuid.UUID, set[str]]] = None,
+) -> set[uuid.UUID]:
     """Delete synced transactions that are phantom duplicates.
 
     Some providers (or sandbox data) report the same payment twice with
@@ -1613,13 +1675,25 @@ async def _cleanup_phantom_duplicates(
     within ±1 day. The pairing of the sibling is the safety signal that lets
     us distinguish the duplicate from a legitimate same-day repeat (e.g. two
     real Uber rides for the same fare).
+
+    ``live_external_ids`` maps an account id to the transaction ids the
+    provider returned for it in this sync. For an account in that map, a
+    sibling with a different id marks the tx as a phantom only when exactly
+    one of the two ids is still returned, which is what a re-keyed twin looks
+    like. Both ids returned means two real payments (e.g. two same-day Pix of
+    the same amount, #1038). Neither returned means the rows have left the
+    provider's fetch window, so this sync has no evidence about them, and they
+    were already checked while they were in it.
+
+    Returns the ids of the accounts that lost a row, so the caller can
+    reconcile their opening balances against what is left.
     """
     accounts_result = await session.execute(
         select(Account.id).where(Account.connection_id == connection_id)
     )
     account_ids = [row[0] for row in accounts_result.all()]
     if not account_ids:
-        return 0
+        return set()
 
     unmatched_result = await session.execute(
         select(Transaction).where(
@@ -1630,8 +1704,9 @@ async def _cleanup_phantom_duplicates(
     )
     unmatched = list(unmatched_result.scalars().all())
 
-    deleted = 0
+    touched: set[uuid.UUID] = set()
     for tx in unmatched:
+        live = (live_external_ids or {}).get(tx.account_id)
         date_lo = tx.date - timedelta(days=1)
         date_hi = tx.date + timedelta(days=1)
         sibling_result = await session.execute(
@@ -1647,15 +1722,21 @@ async def _cleanup_phantom_duplicates(
             )
         )
         for sibling in sibling_result.scalars():
+            if (
+                live is not None
+                and tx.external_id != sibling.external_id
+                and (tx.external_id in live) == (sibling.external_id in live)
+            ):
+                continue
             if token_overlap(
                 sibling.original_description or sibling.description,
                 tx.original_description or tx.description,
             ) >= 0.9:
                 await session.delete(tx)
-                deleted += 1
+                touched.add(tx.account_id)
                 break
 
-    return deleted
+    return touched
 
 
 # Finance-charge `additionalInfo` strings that Pluggy emits but which would
@@ -1891,13 +1972,24 @@ async def _sync_credit_card_bills(
     return by_external_id
 
 
+# Outcome of a sync that completed without raising, reported to the caller
+# so the UI can tell "data read" from "the provider throttled us and nothing
+# was pulled" (issue #736). "refreshed" covers the normal path (the data may
+# be the provider's cached copy; whether a fresh pull happened is the
+# provider's own semantics). "rate_limited" means the provider returned a
+# 429: nothing was pulled and last_sync_at was left untouched so the next
+# sync retries the same window. Errors (expired session, user action
+# required, generic failure) still propagate as exceptions.
+SyncOutcome = Literal["refreshed", "rate_limited"]
+
+
 async def sync_connection(
     session: AsyncSession,
     connection_id: uuid.UUID,
     workspace_id: uuid.UUID,
     requesting_user_id: uuid.UUID,
     trigger_provider_refresh: bool = False,
-) -> tuple[BankConnection, int]:
+) -> tuple[BankConnection, int, SyncOutcome]:
     connection = await get_connection(
         session, connection_id, workspace_id, for_update=True
     )
@@ -1984,8 +2076,14 @@ async def sync_connection(
         user_currency = user.primary_currency if user else get_settings().default_currency
         new_tx_ids: list[uuid.UUID] = []
         merged_count = 0
+        live_txn_external_ids: dict[uuid.UUID, set[str]] = {}
         accounts_data = await provider.get_accounts(credentials)
         incoming_external_ids = {acc.external_id for acc in accounts_data}
+        incoming_institution_external_ids = frozenset(
+            acc.institution_external_id
+            for acc in accounts_data
+            if acc.institution_external_id
+        )
         institution_cache: dict[str, Institution] = {}
         for acc_data in accounts_data:
             institution = await _resolve_institution(
@@ -1997,6 +2095,7 @@ async def sync_connection(
                 acc_data,
                 institution,
                 incoming_external_ids,
+                incoming_institution_external_ids,
             )
 
             if account is not None:
@@ -2045,9 +2144,18 @@ async def sync_connection(
                 # that intermittently omits it can't blank out a known mask.
                 if acc_data.masked_number is not None:
                     account.masked_number = acc_data.masked_number
+                # Backfills existing accounts on their next sync, same rule as
+                # masked_number: provider-owned, and a payload that omits it
+                # must not blank a value that is already known.
+                if acc_data.stable_external_id is not None:
+                    account.stable_external_id = acc_data.stable_external_id
                 # Backfills existing accounts on next sync (issue #345).
                 if institution is not None:
                     account.institution_id = institution.id
+                    # Only when the user hasn't named the account themselves —
+                    # never overwrite a manual display_name.
+                    if account.display_name is None:
+                        account.display_name = institution.name
                 if acc_data.type == "credit_card":
                     # Preserve existing CC metadata when the provider doesn't
                     # expose it. Pluggy's creditData fields (limit, close/due
@@ -2079,7 +2187,9 @@ async def sync_connection(
                     workspace_id=workspace_id,
                     connection_id=connection.id,
                     external_id=acc_data.external_id,
+                    stable_external_id=acc_data.stable_external_id,
                     name=acc_data.name,
+                    display_name=institution.name if institution else None,
                     masked_number=acc_data.masked_number,
                     type=acc_data.type,
                     balance=acc_data.balance,
@@ -2120,6 +2230,11 @@ async def sync_connection(
                 credentials, acc_data.external_id, since, payee_source=payee_source
             )
 
+            # Every id the provider returned, pending ones included, so the
+            # phantom cleanup still sees a pending row the filter below skips.
+            live_txn_external_ids[account.id] = {
+                txn.external_id for txn in transactions_data
+            }
             if not import_pending:
                 transactions_data = [t for t in transactions_data if t.status != "pending"]
 
@@ -2404,7 +2519,24 @@ async def sync_connection(
         # Clean up phantom duplicates: providers occasionally double-report the
         # same payment with different ids. Once transfer detection has paired
         # the real one, the orphan twin gets removed here.
-        await _cleanup_phantom_duplicates(session, connection.id)
+        touched_account_ids = await _cleanup_phantom_duplicates(
+            session, connection.id, live_txn_external_ids
+        )
+
+        # The opening balances above were reconciled with the phantoms still
+        # counted. Reconcile the open accounts that lost one again, so the
+        # removed amount does not stay behind in their synthetic opening
+        # transaction. Closed accounts stay out, as in the account loop.
+        if touched_account_ids:
+            await session.flush()
+            touched_accounts = await session.execute(
+                select(Account).where(
+                    Account.id.in_(touched_account_ids),
+                    Account.is_closed == False,
+                )
+            )
+            for touched_account in touched_accounts.scalars():
+                await sync_opening_balance_for_connected_account(session, touched_account)
 
         # Refresh investment holdings (brokerage, fixed income, funds,
         # etc.) when enabled for this connection. Errors here are logged but
@@ -2445,7 +2577,7 @@ async def sync_connection(
             connection.status = "active"
         await session.commit()
         await session.refresh(connection)
-        return connection, merged_count
+        return connection, merged_count, "refreshed"
 
     except SessionExpiredError:
         # Provider consent expired — distinct from a generic error so the UI
@@ -2481,7 +2613,9 @@ async def sync_connection(
         # to the one we already hold rather than raising: re-raising here would
         # escape as a 500, which is exactly what this handler exists to avoid.
         refreshed = await session.get(BankConnection, connection_id)
-        return refreshed or connection, 0
+        # Report "rate_limited" so the caller (manual sync endpoint, UI) knows
+        # no fresh data was pulled and can say so instead of a success toast.
+        return refreshed or connection, 0, "rate_limited"
     except Exception:
         # Mark connection as errored so UI shows reconnect banner
         await session.rollback()
