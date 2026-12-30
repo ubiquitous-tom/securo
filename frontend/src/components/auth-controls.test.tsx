@@ -5,7 +5,7 @@
  * reachable on both menu surfaces while enrollment stays hidden.
  */
 import { screen, waitFor, within } from '@testing-library/react'
-import { beforeEach, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { AppLayout } from './app-layout'
 import { TwoFactorSetup } from './two-factor-setup'
 import { renderWithProviders, t } from '@/test/utils'
@@ -72,9 +72,9 @@ vi.mock('@/lib/webauthn', () => ({
   startPasskeyRegistration: vi.fn(),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
-vi.mock('next-themes', () => ({ useTheme: () => ({ theme: 'light', setTheme: vi.fn() }) }))
 vi.mock('@/components/collection-selector', () => ({ CollectionSelector: () => null }))
 vi.mock('@/components/command-palette', () => ({ CommandPalette: () => null }))
+vi.mock('@/components/notification-bell', () => ({ NotificationBell: () => <span data-testid="bell" /> }))
 vi.mock('@/components/global-chat-panel', () => ({ GlobalChatPanel: () => null }))
 vi.mock('@/components/update-available-banner', () => ({ UpdateAvailableBanner: () => null }))
 vi.mock('@/components/update-available-dialog', () => ({ UpdateAvailableDialog: () => null }))
@@ -87,8 +87,16 @@ function openMenu(surface: string) {
     : screen.getByRole('button', { name: /Synthetic workspace/ })
 }
 
+const matchMedia = window.matchMedia
+let desktopViewport = true
+
 beforeEach(() => {
   vi.clearAllMocks()
+  desktopViewport = true
+  vi.spyOn(window, 'matchMedia').mockImplementation((query) => ({
+    ...matchMedia(query),
+    matches: desktopViewport && query === '(min-width: 64rem)',
+  }))
   localStorage.removeItem('securo.sidebar.collapsed')
   state.user = { ...state.user, is_2fa_enabled: true }
   state.auth.oidcConfig.mockResolvedValue({
@@ -103,6 +111,18 @@ beforeEach(() => {
   state.auth.deletePasskey.mockResolvedValue(undefined)
 })
 
+afterEach(() => vi.restoreAllMocks())
+
+it.each([
+  ['top bar', true],
+  ['phone header', false],
+])('mounts one bell, in the %s', (_place, desktop) => {
+  desktopViewport = desktop
+  renderWithProviders(<AppLayout />)
+  const bell = screen.getByTestId('bell')
+  expect(bell.closest('main') !== null).toBe(desktop)
+})
+
 it('collapses the desktop sidebar and persists the preference', async () => {
   const { user } = renderWithProviders(<AppLayout />)
 
@@ -114,7 +134,7 @@ it('collapses the desktop sidebar and persists the preference', async () => {
   expect(localStorage.getItem('securo.sidebar.collapsed')).toBe('true')
   expect(screen.getByRole('button', { name: t('nav.expandSidebar') })).toHaveAttribute('aria-expanded', 'false')
   expect(document.querySelector('aside')).toHaveAttribute('data-collapsed', 'true')
-  expect(document.querySelector('main')).toHaveClass('lg:ml-16')
+  expect(document.querySelector('main')).toHaveClass('lg:ms-16')
 
   await user.click(screen.getByRole('button', { name: /Synthetic workspace/ }))
   expect(screen.getByRole('menuitem', { name: /Workspace settings/ })).toBeInTheDocument()
@@ -126,12 +146,13 @@ it('restores a collapsed desktop sidebar from local storage', () => {
   renderWithProviders(<AppLayout />)
 
   expect(screen.getByRole('button', { name: t('nav.expandSidebar') })).toHaveAttribute('aria-expanded', 'false')
-  expect(document.querySelector('main')).toHaveClass('lg:ml-16')
+  expect(document.querySelector('main')).toHaveClass('lg:ms-16')
 })
 
 it.each(['desktop', 'mobile'])(
   'keeps 2FA and passkey removal reachable from the %s menu in OIDC-only mode',
   async (surface) => {
+    desktopViewport = surface === 'desktop'
     const { user } = renderWithProviders(<AppLayout />)
     await waitFor(() => expect(state.auth.oidcConfig).toHaveBeenCalled())
 
@@ -171,6 +192,7 @@ it.each(['desktop', 'mobile'])(
 it.each(['desktop', 'mobile'])(
   'still offers the full local credential menu on the %s surface',
   async (surface) => {
+    desktopViewport = surface === 'desktop'
     state.auth.oidcConfig.mockResolvedValue({ enabled: false, local_auth_enabled: true })
     state.user = { ...state.user, is_2fa_enabled: false }
     const { user } = renderWithProviders(<AppLayout />)

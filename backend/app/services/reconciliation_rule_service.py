@@ -38,6 +38,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.reconciliation import ReconciliationRule
 from app.services import reconciliation_policy
+from app.services.reconciliation_engine import Decision
 from app.services.module_service import ModuleId
 
 #: The nodes a person is shown and may edit, and the module each needs.
@@ -222,6 +223,8 @@ def compose(node: str, rows: list[ReconciliationRule]) -> dict[str, Any]:
         # list: is not a departure from what we ship, and marking it as
         # one would offer to "restore" a rule that was never altered.
         merged["customised"] = bool(row and row.config)
+        if row and "description_similarity" in row.config.get("when", {}):
+            merged["_explicit_description_similarity"] = True
         asked = row is not None and row.position is not None
         place = float(row.position) if asked and row else float(index)
         ordered.append((place, 0 if asked else 1, index, merged))
@@ -445,6 +448,38 @@ def assert_safe_to_link(strategy: dict[str, Any]) -> None:
         )
 
 
+def pick_linked(
+    linked: list[tuple[Any, Decision]], policy: dict[str, Any]
+) -> tuple[Any, list[tuple[Any, Decision]]]:
+    """Which of several candidates that each linked on their own wins.
+
+    For callers that ask the engine about one candidate at a time and so get
+    neither of the two guarantees it gives for a list. Strategies are ordered
+    and the first that matches wins, so a candidate that linked under an
+    earlier rule beats a better-scoring one under a later rule; within that
+    rule the best score wins, the first seen on a tie. And a rule that asks
+    for a single candidate (`unique_candidate`) is refused when it linked
+    more than one.
+
+    Returns the winner (None when refused or when nothing linked) and the
+    candidates that linked under the winning rule, which are the ones to put
+    to a person when it was refused.
+    """
+    if not linked:
+        return None, []
+    strategies = policy.get("strategies", [])
+    order = {strategy["id"]: index for index, strategy in enumerate(strategies)}
+    front = min(order.get(decision.strategy, len(order)) for _, decision in linked)
+    rivals = [
+        entry for entry in linked
+        if order.get(entry[1].strategy, len(order)) == front
+    ]
+    winning = next((s for s in strategies if s["id"] == rivals[0][1].strategy), {})
+    if winning.get("when", {}).get("unique_candidate", False) and len(rivals) > 1:
+        return None, rivals
+    return max(rivals, key=lambda entry: entry[1].score)[0], rivals
+
+
 def _positive_number(value: Any, code: str, message: str) -> str:
     try:
         number = float(value)
@@ -597,7 +632,7 @@ _TIE_BREAKS = ("closest_date",)
 #: The kinds of account a rule may name. Closed rather than free text:
 #: a typo in a condition is a rule that silently never fires, and the one
 #: place that is unforgivable is matching, where nobody is watching.
-_ACCOUNT_TYPES = ("checking", "savings", "credit_card", "investment", "wallet")
+_ACCOUNT_TYPES = ("checking", "savings", "credit_card", "loan", "investment", "wallet")
 
 
 def _validate_account_types(rule: Any) -> list[str]:
@@ -999,3 +1034,33 @@ async def _find(
         )
     )
     return result.scalar_one_or_none()
+
+
+def with_expected_payee(policy: dict[str, Any], payee_id: uuid.UUID) -> dict[str, Any]:
+    """Constrain bill strategies to its normalized payee, preserving workspace scope.
+
+    An amount outside tolerance is a question, never an automatic link. The
+    internal any-amount strategy keeps all other guards and follows every
+    ordinary strategy, so enabled rules and their precedence remain authoritative.
+    """
+    result = copy.deepcopy(policy)
+    fallbacks = []
+    for strategy in result.get("strategies", []):
+        when = strategy.setdefault("when", {})
+        when["counterparty"] = "same_payee"
+        allowed = when.get("payees", {}).get("in")
+        if allowed and str(payee_id) not in {str(value) for value in allowed}:
+            strategy["enabled"] = False
+        when["payees"] = {"in": [str(payee_id)]}
+        if strategy.get("origin") != "custom" and not strategy.get("_explicit_description_similarity"):
+            when.pop("description_similarity", None)
+            when["unique_candidate"] = True
+        if not strategy.get("enabled", True):
+            continue
+        fallback = copy.deepcopy(strategy)
+        fallback["id"] = f"{strategy['id']}:expected_payee_amount"
+        fallback["outcome"] = "suggest"
+        fallback["when"]["amount"] = {**when.get("amount", {}), "match": "any"}
+        fallbacks.append(fallback)
+    result.setdefault("strategies", []).extend(fallbacks)
+    return result

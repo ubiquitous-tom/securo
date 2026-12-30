@@ -275,3 +275,84 @@ async def test_currencies_include_twd_with_metadata(client: AsyncClient):
     assert twd["symbol"] == "NT$"
     assert twd["name"] == "New Taiwan Dollar"
     assert twd["flag"] == "🇹🇼"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_zar_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    zar = next((currency for currency in data if currency["code"] == "ZAR"), None)
+
+    assert zar is not None
+    assert zar["symbol"] == "R"
+    assert zar["name"] == "South African Rand"
+    assert zar["flag"] == "🇿🇦"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_gel_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    gel = next((currency for currency in data if currency["code"] == "GEL"), None)
+
+    assert gel is not None
+    assert gel["symbol"] == "₾"
+    assert gel["name"] == "Georgian Lari"
+    assert gel["flag"] == "🇬🇪"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_ils_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    ils = next((currency for currency in data if currency["code"] == "ILS"), None)
+
+    assert ils is not None
+    assert ils["symbol"] == "₪"
+    assert ils["name"] == "Israeli New Shekel"
+    assert ils["flag"] == "🇮🇱"
+
+@pytest.mark.asyncio
+async def test_currencies_include_pen_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    pen = next((currency for currency in data if currency["code"] == "PEN"), None)
+
+    assert pen is not None
+    assert pen["symbol"] == "S/"
+    assert pen["name"] == "Sol Peruano"
+    assert pen["flag"] == "🇵🇪"
+
+@pytest.mark.asyncio
+async def test_currencies_include_uyu_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    uyu = next((currency for currency in data if currency["code"] == "UYU"), None)
+
+    assert uyu is not None
+    assert uyu["symbol"] == "$U"
+    assert uyu["name"] == "Peso Uruguayo"
+    assert uyu["flag"] == "🇺🇾"
+
+
+@pytest.mark.asyncio
+async def test_currencies_include_tzs_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    tzs = next((currency for currency in data if currency["code"] == "TZS"), None)
+
+    assert tzs is not None
+    assert tzs["symbol"] == "TSh"
+    assert tzs["name"] == "Tanzanian Shilling"
+    assert tzs["flag"] == "🇹🇿"
+
+@pytest.mark.asyncio
+async def test_currencies_include_mad_with_metadata(client: AsyncClient):
+    response = await client.get("/api/currencies")
+    data = response.json()
+    mad = next((currency for currency in data if currency["code"] == "MAD"), None)
+
+    assert mad is not None
+    assert mad["symbol"] == "DH"
+    assert mad["name"] == "Moroccan Dirham"
+    assert mad["flag"] == "🇲🇦"

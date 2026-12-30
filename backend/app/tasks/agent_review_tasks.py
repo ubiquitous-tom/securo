@@ -29,6 +29,7 @@ from app.agents.runtime.executor import AgentExecutor
 from app.agents.schemas.agent import AgentCreate
 from app.agents.services import agent_service, conversation_service
 from app.core.config import get_settings
+from app.core.row_security import workspace_makers
 from app.models.transaction import Transaction
 from app.models.workspace import Workspace, WorkspaceMember
 from app.schemas.rule import RuleAction, RuleCondition, RuleCreate
@@ -57,39 +58,46 @@ async def _run() -> dict:
     engine = create_async_engine(get_settings().database_url, poolclass=NullPool)
     session_maker = async_sessionmaker(engine, class_=AsyncSession, expire_on_commit=False)
     try:
-        async with session_maker() as session:
-            workspace = (await session.execute(select(Workspace))).scalars().first()
-            if workspace is None:
-                return {"rules_created": 0, "needs_review": 0}
-            member = (
-                await session.execute(
-                    select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace.id)
-                )
-            ).scalars().first()
-
-            uncategorized = (
-                await session.execute(
-                    select(Transaction).where(
-                        Transaction.workspace_id == workspace.id,
-                        Transaction.category_id.is_(None),
+        makers = await workspace_makers(session_maker)
+        total_rules = 0
+        total_unknown = 0
+        for maker in makers:
+            async with maker() as session:
+                workspace = (await session.execute(select(Workspace))).scalars().first()
+                if workspace is None:
+                    continue
+                member = (
+                    await session.execute(
+                        select(WorkspaceMember).where(WorkspaceMember.workspace_id == workspace.id)
                     )
-                )
-            ).scalars().all()
+                ).scalars().first()
 
-            rules_created, unknown = await _file_known_payees(session, workspace.id, uncategorized)
+                uncategorized = (
+                    await session.execute(
+                        select(Transaction).where(
+                            Transaction.workspace_id == workspace.id,
+                            Transaction.category_id.is_(None),
+                        )
+                    )
+                ).scalars().all()
 
-            if unknown and get_agent_settings().enabled:
-                try:
-                    await _post_review_summary(session, workspace.id, member.user_id, unknown)
-                except Exception:
-                    logger.exception("daily categorization review: agent summary failed")
+                rules_created, unknown = await _file_known_payees(session, workspace.id, uncategorized)
 
-            logger.info(
-                "Daily categorization review: %d rule(s) created, %d transaction(s) need manual review",
-                rules_created,
-                len(unknown),
-            )
-            return {"rules_created": rules_created, "needs_review": len(unknown)}
+                if unknown and member is not None and get_agent_settings().enabled:
+                    try:
+                        await _post_review_summary(session, workspace.id, member.user_id, unknown)
+                    except Exception:
+                        logger.exception("daily categorization review: agent summary failed")
+
+                total_rules += rules_created
+                total_unknown += len(unknown)
+
+        logger.info(
+            "Daily categorization review: %d rule(s) created, %d transaction(s) need manual review",
+            total_rules,
+            total_unknown,
+        )
+        return {"rules_created": total_rules, "needs_review": total_unknown}
     finally:
         await engine.dispose()
 
